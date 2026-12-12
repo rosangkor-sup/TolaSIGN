@@ -1,0 +1,27 @@
+# Xcode / XcodeGen
+build/
+DerivedData/
+TolaSIGN.xcodeproj/
+*.xcodeproj/xcuserdata/
+*.xcworkspace/xcuserdata/
+*.xccheckout
+*.xcscmblueprint
+xcuserdata/
+
+# Swift Package Manager
+.swiftpm/
+.build/
+
+# macOS
+.DS_Store
+
+# Generated / local
+TolaSIGN-unsigned.ipa
+Payload/
+*.ipa
+*.p12
+*.mobileprovision
+*.cer
+*.pem
+*.key
+!TolaSIGN/Resources/Assets.xcassets/**/*.png

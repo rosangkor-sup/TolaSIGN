@@ -1,0 +1,367 @@
+import Foundation
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct CertificateImportView: View {
+    @EnvironmentObject private var certificates: CertificateStore
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var p12Data: Data?
+    @State private var p12Name: String?
+    @State private var profileData: Data?
+    @State private var profileName: String?
+    @State private var password = ""
+    @State private var displayName = ""
+    @State private var showPassword = false
+    @State private var pickTarget: PickTarget?
+    @State private var showPicker = false
+    @State private var isSaving = false
+    @State private var errorMessage: String?
+    @State private var showError = false
+
+    private var canSave: Bool {
+        p12Data != nil && profileData != nil && !isSaving
+    }
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                AppBackground()
+
+                ScrollView(showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 18) {
+                        header
+
+                        GlassCard {
+                            VStack(alignment: .leading, spacing: 13) {
+                                sectionLabel("1", "Certificate", "The .p12 exported from Keychain Access or your signing service.")
+                                FilePickRow(
+                                    icon: "key.horizontal.fill",
+                                    title: "Private key",
+                                    subtitle: "Choose a .p12 or .pfx file",
+                                    fileName: p12Name
+                                ) {
+                                    pickTarget = .p12
+                                    showPicker = true
+                                }
+                            }
+                        }
+
+                        GlassCard {
+                            VStack(alignment: .leading, spacing: 13) {
+                                sectionLabel("2", "Provisioning profile", "The .mobileprovision that includes this iPhone and the certificate.")
+                                FilePickRow(
+                                    icon: "doc.badge.gearshape",
+                                    title: "Profile",
+                                    subtitle: "Choose a .mobileprovision file",
+                                    fileName: profileName
+                                ) {
+                                    pickTarget = .profile
+                                    showPicker = true
+                                }
+                            }
+                        }
+
+                        GlassCard {
+                            VStack(alignment: .leading, spacing: 13) {
+                                sectionLabel("3", "Unlock the key", "TolaSIGN stores the password in Keychain, never in the project file.")
+
+                                HStack(spacing: 10) {
+                                    Group {
+                                        if showPassword {
+                                            TextField("Certificate password", text: $password)
+                                        } else {
+                                            SecureField("Certificate password", text: $password)
+                                        }
+                                    }
+                                    .textContentType(.password)
+                                    .textInputAutocapitalization(.never)
+                                    .autocorrectionDisabled()
+                                    .font(.system(size: 14, weight: .medium, design: .rounded))
+                                    .foregroundStyle(Theme.textPrimary)
+                                    .padding(13)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                            .fill(Theme.surface)
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                            .strokeBorder(Theme.stroke, lineWidth: 1)
+                                    )
+
+                                    Button {
+                                        showPassword.toggle()
+                                    } label: {
+                                        Image(systemName: showPassword ? "eye.slash" : "eye")
+                                            .font(.system(size: 15, weight: .semibold))
+                                            .foregroundStyle(Theme.textSecondary)
+                                            .frame(width: 42, height: 42)
+                                            .background(
+                                                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                                    .fill(Theme.surface)
+                                            )
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+
+                                TextField("Display name (optional)", text: $displayName)
+                                    .textInputAutocapitalization(.words)
+                                    .autocorrectionDisabled()
+                                    .font(.system(size: 14, weight: .medium, design: .rounded))
+                                    .foregroundStyle(Theme.textPrimary)
+                                    .padding(13)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                            .fill(Theme.surface)
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                            .strokeBorder(Theme.stroke, lineWidth: 1)
+                                    )
+                            }
+                        }
+
+                        if let errorMessage {
+                            HStack(alignment: .top, spacing: 10) {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .foregroundStyle(Theme.danger)
+                                Text(errorMessage)
+                                    .font(.system(size: 12, weight: .medium, design: .rounded))
+                                    .foregroundStyle(Theme.danger)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .padding(13)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .fill(Theme.danger.opacity(0.09))
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .strokeBorder(Theme.danger.opacity(0.20), lineWidth: 1)
+                            )
+                        }
+
+                        Button {
+                            save()
+                        } label: {
+                            HStack(spacing: 8) {
+                                if isSaving {
+                                    ProgressView()
+                                        .tint(Color.black.opacity(0.75))
+                                }
+                                Text(isSaving ? "Checking…" : "Add certificate")
+                            }
+                        }
+                        .buttonStyle(PrimaryButtonStyle(enabled: canSave))
+                        .disabled(!canSave)
+
+                        HStack(spacing: 7) {
+                            Image(systemName: "lock.shield.fill")
+                                .font(.system(size: 10, weight: .semibold))
+                            Text("Your certificate, profile, and password never leave this iPhone.")
+                                .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                        }
+                        .foregroundStyle(Theme.textTertiary)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .padding(.bottom, 8)
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 10)
+                    .padding(.bottom, 28)
+                }
+            }
+            .navigationTitle("Add certificate")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { dismiss() }
+                        .disabled(isSaving)
+                }
+            }
+            .fileImporter(
+                isPresented: $showPicker,
+                allowedContentTypes: [.data],
+                allowsMultipleSelection: false
+            ) { result in
+                handlePick(result)
+            }
+            .alert("Could not import certificate", isPresented: $showError) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(errorMessage ?? "Unknown error")
+            }
+            .interactiveDismissDisabled(isSaving)
+        }
+    }
+
+    private var header: some View {
+        HStack(alignment: .top, spacing: 13) {
+            ZStack {
+                Circle()
+                    .fill(Theme.accent.opacity(0.10))
+                    .frame(width: 48, height: 48)
+                Image(systemName: "person.badge.key.fill")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(Theme.accent)
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Bring your own identity")
+                    .font(.system(size: 18, weight: .bold, design: .rounded))
+                    .foregroundStyle(Theme.textPrimary)
+                Text("A .p12 and its .mobileprovision are enough. TolaSIGN checks that they belong together before saving them.")
+                    .font(.system(size: 12, weight: .regular, design: .rounded))
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func sectionLabel(_ number: String, _ title: String, _ detail: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Text(number)
+                .font(.system(size: 10, weight: .heavy, design: .rounded))
+                .foregroundStyle(Theme.accent)
+                .frame(width: 22, height: 22)
+                .background(Circle().fill(Theme.accent.opacity(0.12)))
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.system(size: 14, weight: .bold, design: .rounded))
+                    .foregroundStyle(Theme.textPrimary)
+                Text(detail)
+                    .font(.system(size: 11, weight: .regular, design: .rounded))
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func handlePick(_ result: Result<[URL], Error>) {
+        guard let target = pickTarget else { return }
+        defer { pickTarget = nil }
+        let allowedExtensions: Set<String> = target == .p12
+            ? ["p12", "pfx"]
+            : ["mobileprovision", "provisionprofile"]
+
+        switch result {
+        case .success(let urls):
+            guard let url = urls.first else { return }
+            guard allowedExtensions.contains(url.pathExtension.lowercased()) else {
+                errorMessage = "Choose a file with one of these extensions: \(allowedExtensions.sorted().joined(separator: ", "))."
+                showError = true
+                return
+            }
+
+            let accessed = url.startAccessingSecurityScopedResource()
+            defer {
+                if accessed {
+                    url.stopAccessingSecurityScopedResource()
+                }
+            }
+
+            do {
+                let data = try Data(contentsOf: url)
+                guard !data.isEmpty else {
+                    throw TolaSIGNError.fileAccess
+                }
+                switch target {
+                case .p12:
+                    p12Data = data
+                    p12Name = url.lastPathComponent
+                case .profile:
+                    profileData = data
+                    profileName = url.lastPathComponent
+                }
+                errorMessage = nil
+            } catch {
+                errorMessage = error.localizedDescription
+                showError = true
+            }
+
+        case .failure(let error):
+            if (error as NSError).code == NSUserCancelledError {
+                return
+            }
+            errorMessage = error.localizedDescription
+            showError = true
+        }
+    }
+
+    private func save() {
+        guard let p12Data, let profileData else { return }
+        isSaving = true
+        errorMessage = nil
+
+        do {
+            _ = try certificates.importCertificate(
+                p12Data: p12Data,
+                profileData: profileData,
+                password: password,
+                displayName: displayName
+            )
+            isSaving = false
+            Haptics.success()
+            dismiss()
+        } catch {
+            isSaving = false
+            errorMessage = error.localizedDescription
+            showError = true
+            Haptics.error()
+        }
+    }
+}
+
+private enum PickTarget: String, Identifiable {
+    case p12
+    case profile
+
+    var id: String { rawValue }
+}
+
+private struct FilePickRow: View {
+    let icon: String
+    let title: String
+    let subtitle: String
+    let fileName: String?
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: icon)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Theme.accent)
+                    .frame(width: 38, height: 38)
+                    .background(Circle().fill(Theme.accent.opacity(0.09)))
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title)
+                        .font(.system(size: 13, weight: .bold, design: .rounded))
+                        .foregroundStyle(Theme.textPrimary)
+                    Text(fileName ?? subtitle)
+                        .font(.system(size: 11, weight: .medium, design: .rounded))
+                        .foregroundStyle(fileName == nil ? Theme.textSecondary : Theme.accent)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 8)
+
+                Image(systemName: fileName == nil ? "plus.circle" : "checkmark.circle.fill")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(fileName == nil ? Theme.textSecondary : Theme.accent)
+            }
+            .padding(13)
+            .background(
+                RoundedRectangle(cornerRadius: 15, style: .continuous)
+                    .fill(Theme.surface)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 15, style: .continuous)
+                    .strokeBorder(Theme.stroke, lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+}
