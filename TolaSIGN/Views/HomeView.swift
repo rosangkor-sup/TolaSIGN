@@ -256,6 +256,7 @@ struct HomeView: View {
                 HStack(spacing: 10) {
                     Button {
                         Haptics.tap()
+                        guard !isImporting else { return }
                         showIPAImporter = true
                     } label: {
                         Label("Import IPA", systemImage: "plus")
@@ -297,6 +298,7 @@ struct HomeView: View {
                 tint: Theme.info
             ) {
                 Haptics.tap()
+                guard !isImporting else { return }
                 showIPAImporter = true
             }
 
@@ -444,6 +446,7 @@ struct HomeView: View {
         }
 
         guard !library.imported.isEmpty else {
+            guard !isImporting else { return }
             showIPAImporter = true
             return
         }

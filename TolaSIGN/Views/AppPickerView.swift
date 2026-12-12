@@ -25,6 +25,7 @@ struct AppPickerView: View {
                         message: "Import an .ipa file to sign it with your certificate.",
                         actionTitle: "Import IPA"
                     ) {
+                        guard !isImporting else { return }
                         showImporter = true
                     }
                 } else {
@@ -74,6 +75,7 @@ struct AppPickerView: View {
                 }
                 ToolbarItem(placement: .primaryAction) {
                     Button {
+                        guard !isImporting else { return }
                         showImporter = true
                     } label: {
                         Image(systemName: "plus")

@@ -101,6 +101,7 @@ struct LibraryView: View {
 
             Button {
                 Haptics.tap()
+                guard !isImporting else { return }
                 showImporter = true
             } label: {
                 Image(systemName: "plus")
@@ -166,6 +167,7 @@ struct LibraryView: View {
                         message: "Import an .ipa file to sign it with one of your certificates.",
                         actionTitle: "Import IPA"
                     ) {
+                        guard !isImporting else { return }
                         showImporter = true
                     }
                 }

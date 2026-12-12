@@ -15,6 +15,7 @@ struct CertificateImportView: View {
     @State private var displayName = ""
     @State private var showPassword = false
     @State private var showPicker = false
+    @State private var selectMultipleFiles = false
     @State private var isReading = false
     @State private var isSaving = false
     @State private var errorMessage: String?
@@ -32,6 +33,15 @@ struct CertificateImportView: View {
                 ScrollView(showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 18) {
                         header
+
+                        Button {
+                            selectMultipleFiles = true
+                            showPicker = true
+                        } label: {
+                            Label("Import certificate and profile together", systemImage: "folder")
+                        }
+                        .buttonStyle(SecondaryButtonStyle())
+                        .disabled(isReading || isSaving)
 
                         if isReading {
                             ProgressView("Reading selected files…")
@@ -204,7 +214,11 @@ struct CertificateImportView: View {
                         .disabled(isSaving)
                 }
             }
-            .documentCopyPicker(isPresented: $showPicker, onSelection: importPickedFiles)
+            .documentCopyPicker(
+                isPresented: $showPicker,
+                allowsMultipleSelection: selectMultipleFiles,
+                onSelection: importPickedFiles
+            )
             .alert("Could not import certificate", isPresented: $showError) {
                 Button("OK", role: .cancel) {}
             } message: {
@@ -247,7 +261,7 @@ struct CertificateImportView: View {
                 Text("Bring your own identity")
                     .font(.system(size: 18, weight: .bold, design: .rounded))
                     .foregroundStyle(Theme.textPrimary)
-                Text("Select your .p12 and matching profile in Files, then tap Open. You can add both files at once.")
+                Text("Choose your .p12 or .pfx and the matching provisioning profile.")
                     .font(.system(size: 12, weight: .regular, design: .rounded))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -276,6 +290,7 @@ struct CertificateImportView: View {
     }
 
     private func openPicker() {
+        selectMultipleFiles = false
         showPicker = true
     }
 

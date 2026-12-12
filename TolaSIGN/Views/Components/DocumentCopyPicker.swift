@@ -3,8 +3,20 @@ import UIKit
 import UniformTypeIdentifiers
 
 extension View {
-    func documentCopyPicker(isPresented: Binding<Bool>, onSelection: @escaping ([URL]) -> Void) -> some View {
-        modifier(DocumentCopyPickerSheet(isPresented: isPresented, onSelection: onSelection))
+    func documentCopyPicker(
+        isPresented: Binding<Bool>,
+        allowsMultipleSelection: Bool = false,
+        onSelection: @escaping ([URL]) -> Void
+    ) -> some View {
+        background {
+            DocumentCopyPicker(
+                isPresented: isPresented,
+                allowsMultipleSelection: allowsMultipleSelection,
+                onSelection: onSelection
+            )
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
     }
 
     func ipaImportPicker(
@@ -13,30 +25,6 @@ extension View {
         onCompletion: @escaping (Result<ImportedApp, Error>) -> Void
     ) -> some View {
         modifier(IPAImportPicker(isPresented: isPresented, isImporting: isImporting, onCompletion: onCompletion))
-    }
-}
-
-private struct DocumentCopyPickerSheet: ViewModifier {
-    @Binding var isPresented: Bool
-    let onSelection: ([URL]) -> Void
-    @State private var selection: [URL] = []
-
-    func body(content: Content) -> some View {
-        content.sheet(isPresented: $isPresented, onDismiss: finish) {
-            DocumentCopyPicker { urls in
-                selection = urls
-                isPresented = false
-            }
-            .ignoresSafeArea()
-        }
-    }
-
-    private func finish() {
-        let urls = selection
-        selection = []
-        if !urls.isEmpty {
-            onSelection(urls)
-        }
     }
 }
 
@@ -74,37 +62,97 @@ private struct IPAImportPicker: ViewModifier {
 }
 
 private struct DocumentCopyPicker: UIViewControllerRepresentable {
+    let isPresented: Binding<Bool>
+    let allowsMultipleSelection: Bool
     let onSelection: ([URL]) -> Void
 
-    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-        // Providers can assign generic types. Validate each filename after selection.
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)
-        picker.delegate = context.coordinator
-        picker.allowsMultipleSelection = true
-        picker.shouldShowFileExtensions = true
-        return picker
+    func makeUIViewController(context: Context) -> Presenter {
+        let presenter = Presenter()
+        presenter.view.backgroundColor = .clear
+        return presenter
     }
 
-    func updateUIViewController(_ picker: UIDocumentPickerViewController, context: Context) {}
-
-    func makeCoordinator() -> Coordinator {
-        Coordinator(onSelection: onSelection)
+    func updateUIViewController(_ presenter: Presenter, context: Context) {
+        presenter.presentPicker(
+            isPresented: isPresented,
+            allowsMultipleSelection: allowsMultipleSelection,
+            onSelection: onSelection
+        )
     }
 
-    @MainActor
-    final class Coordinator: NSObject, UIDocumentPickerDelegate {
-        let onSelection: ([URL]) -> Void
+    final class Presenter: UIViewController, UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate {
+        private var activePicker: UIDocumentPickerViewController?
+        private var onResult: (([URL]) -> Void)?
 
-        init(onSelection: @escaping ([URL]) -> Void) {
-            self.onSelection = onSelection
+        func presentPicker(
+            isPresented: Binding<Bool>,
+            allowsMultipleSelection: Bool,
+            onSelection: @escaping ([URL]) -> Void
+        ) {
+            guard isPresented.wrappedValue, activePicker == nil else { return }
+
+            // Present after SwiftUI has finished updating the view hierarchy.
+            DispatchQueue.main.async { [weak self] in
+                guard let self,
+                      isPresented.wrappedValue,
+                      activePicker == nil,
+                      var host = viewIfLoaded?.window?.rootViewController else { return }
+                while let presented = host.presentedViewController {
+                    host = presented
+                }
+
+                // Providers can assign generic types. Validate filenames after selection.
+                let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)
+                picker.allowsMultipleSelection = allowsMultipleSelection
+                picker.shouldShowFileExtensions = true
+                picker.delegate = self
+                activePicker = picker
+                onResult = { urls in
+                    isPresented.wrappedValue = false
+                    if !urls.isEmpty {
+                        onSelection(urls)
+                    }
+                }
+                host.present(picker, animated: true)
+                picker.presentationController?.delegate = self
+            }
         }
 
         func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-            onSelection(urls)
+            finish(controller, with: urls)
         }
 
         func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-            onSelection([])
+            finish(controller, with: [])
+        }
+
+        func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+            guard let picker = activePicker,
+                  presentationController.presentedViewController === picker else { return }
+            finish(picker, with: [])
+        }
+
+        private func finish(_ picker: UIDocumentPickerViewController, with urls: [URL]) {
+            guard activePicker === picker, let onResult else { return }
+            self.onResult = nil
+
+            // Capture the URLs now. UIKit may already be dismissing the picker.
+            DispatchQueue.main.async {
+                let complete = {
+                    self.activePicker = nil
+                    onResult(urls)
+                }
+                if picker.isBeingDismissed {
+                    if let transition = picker.transitionCoordinator,
+                       transition.animate(alongsideTransition: nil, completion: { _ in complete() }) {
+                        return
+                    }
+                } else if picker.presentingViewController != nil {
+                    picker.dismiss(animated: true, completion: complete)
+                    return
+                }
+                complete()
+            }
         }
     }
 }

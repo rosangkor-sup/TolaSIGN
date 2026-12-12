@@ -121,13 +121,13 @@ First, move the `.p12`, the `.mobileprovision`, and the IPA you want to sign ont
 To start from the Files app, touch and hold the file, then choose **Share → TolaSIGN** or **Open in TolaSIGN** when available. TolaSIGN routes IPAs to the app library and credentials to the certificate importer.
 
 1. **Certificates → +**
-   - Select your `.p12` or `.pfx` and the matching `.mobileprovision` in Files, then tap **Open**. You can select both together.
+   - Tap each file row to select a file. To import your `.p12` or `.pfx` and matching `.mobileprovision` in one visit, choose **Import certificate and profile together**, select both, and tap **Open**.
    - Optionally choose a `.cer` / `.crt` to load the public certificate. A `.cer` alone cannot sign; it has no private key.
    - Enter the `.p12` password and an optional display name.
    - TolaSIGN checks the team ID and certificate bytes against the profile before saving.
 
 2. **Import an IPA**
-   - From the Home or Library screen, select one `.ipa` in Files and tap **Open**.
+   - From Home or Library, tap **Import IPA** and select the `.ipa` in Files.
    - TolaSIGN reads the bundle metadata and icon.
 
 3. **Sign**
@@ -169,7 +169,7 @@ To start from the Files app, touch and hold the file, then choose **Share → To
 ## Troubleshooting
 
 **The import picker opens, but files are greyed out or tapping a file does nothing.**
-In TolaSIGN, open **Certificates → +** and tap a file row. Under **Browse**, choose your files, then tap **Open**. If the picker stays open after tapping **Open** in a provider folder, use the Files app to copy the files to **On My iPhone → Downloads** or **iCloud Drive** and select the copies in TolaSIGN.
+In TolaSIGN, open **Certificates → +** and tap a file row. Under **Browse**, choose your file. When importing the certificate and profile together, select both and tap **Open**. If the picker stalls in a provider folder, copy the files to **On My iPhone → Downloads** or **iCloud Drive** in Files and try the copies.
 
 **“A .cer cannot be used to sign.”**
 That is expected. A `.cer` is only the public certificate. Export the identity as a `.p12` / `.pfx` **with its private key** and import that instead. The `.cer` row in TolaSIGN is for inspection only.
