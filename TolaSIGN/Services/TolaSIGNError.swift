@@ -7,7 +7,9 @@ enum TolaSIGNError: LocalizedError, Sendable {
     case missingInfoPlist
     case invalidProfile
     case profileExpired(Date)
+    case invalidP12
     case invalidPassword
+    case missingP12Identity
     case certificateMismatch
     case profileMismatch(app: String, profile: String)
     case unsupportedBundleIdentifier(String)
@@ -31,8 +33,12 @@ enum TolaSIGNError: LocalizedError, Sendable {
             return "That provisioning profile could not be read."
         case .profileExpired(let date):
             return "This provisioning profile expired on \(date.formatted(date: .abbreviated, time: .omitted))."
+        case .invalidP12:
+            return "This .p12 could not be read. Try a fresh .p12 export from your signing provider."
         case .invalidPassword:
-            return "The certificate password is incorrect."
+            return "The password did not unlock the .p12. Enter the password provided with the file, or leave it blank if it has no password."
+        case .missingP12Identity:
+            return "The .p12 needs a certificate and its matching private key. Export them together and try again."
         case .certificateMismatch:
             return "The .p12 certificate is not one of the certificates inside this profile."
         case .profileMismatch(let app, let profile):
