@@ -3,6 +3,8 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct CertificateImportView: View {
+    var initialFile: PendingCredentialFile? = nil
+
     @EnvironmentObject private var certificates: CertificateStore
     @Environment(\.dismiss) private var dismiss
 
@@ -10,6 +12,9 @@ struct CertificateImportView: View {
     @State private var p12Name: String?
     @State private var profileData: Data?
     @State private var profileName: String?
+    @State private var certificateData: Data?
+    @State private var certificateName: String?
+    @State private var didLoadInitialFile = false
     @State private var password = ""
     @State private var displayName = ""
     @State private var showPassword = false
@@ -64,7 +69,29 @@ struct CertificateImportView: View {
 
                         GlassCard {
                             VStack(alignment: .leading, spacing: 13) {
-                                sectionLabel("3", "Unlock the key", "TolaSIGN stores the password in Keychain, never in the project file.")
+                                sectionLabel("3", "Public certificate (optional)", "A .cer or .crt contains only the public certificate. Signing still requires the .p12 with its private key.")
+                                FilePickRow(
+                                    icon: "checkmark.seal",
+                                    title: "Certificate",
+                                    subtitle: "Choose a .cer, .crt, or .der file",
+                                    fileName: certificateName
+                                ) {
+                                    pickTarget = .certificate
+                                    showPicker = true
+                                }
+
+                                if certificateData != nil {
+                                    Text("This is the public half only. To sign, also import the .p12 that contains the private key and the matching .mobileprovision.")
+                                        .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                                        .foregroundStyle(Theme.warning)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                        }
+
+                        GlassCard {
+                            VStack(alignment: .leading, spacing: 13) {
+                                sectionLabel("4", "Unlock the key", "TolaSIGN stores the password in Keychain, never in the project file.")
 
                                 HStack(spacing: 10) {
                                     Group {
@@ -181,7 +208,7 @@ struct CertificateImportView: View {
             }
             .fileImporter(
                 isPresented: $showPicker,
-                allowedContentTypes: [.data],
+                allowedContentTypes: [.item],
                 allowsMultipleSelection: false
             ) { result in
                 handlePick(result)
@@ -192,6 +219,24 @@ struct CertificateImportView: View {
                 Text(errorMessage ?? "Unknown error")
             }
             .interactiveDismissDisabled(isSaving)
+            .onAppear(perform: loadInitialFile)
+        }
+    }
+
+    private func loadInitialFile() {
+        guard !didLoadInitialFile, let initialFile else { return }
+        didLoadInitialFile = true
+
+        switch initialFile.kind {
+        case .p12:
+            p12Data = initialFile.data
+            p12Name = initialFile.fileName
+        case .provision:
+            profileData = initialFile.data
+            profileName = initialFile.fileName
+        case .certificate:
+            certificateData = initialFile.data
+            certificateName = initialFile.fileName
         }
     }
 
@@ -241,9 +286,16 @@ struct CertificateImportView: View {
     private func handlePick(_ result: Result<[URL], Error>) {
         guard let target = pickTarget else { return }
         defer { pickTarget = nil }
-        let allowedExtensions: Set<String> = target == .p12
-            ? ["p12", "pfx"]
-            : ["mobileprovision", "provisionprofile"]
+
+        let allowedExtensions: Set<String>
+        switch target {
+        case .p12:
+            allowedExtensions = ["p12", "pfx"]
+        case .profile:
+            allowedExtensions = ["mobileprovision", "provisionprofile"]
+        case .certificate:
+            allowedExtensions = ["cer", "crt", "der"]
+        }
 
         switch result {
         case .success(let urls):
@@ -273,6 +325,9 @@ struct CertificateImportView: View {
                 case .profile:
                     profileData = data
                     profileName = url.lastPathComponent
+                case .certificate:
+                    certificateData = data
+                    certificateName = url.lastPathComponent
                 }
                 errorMessage = nil
             } catch {
@@ -316,6 +371,7 @@ struct CertificateImportView: View {
 private enum PickTarget: String, Identifiable {
     case p12
     case profile
+    case certificate
 
     var id: String { rawValue }
 }

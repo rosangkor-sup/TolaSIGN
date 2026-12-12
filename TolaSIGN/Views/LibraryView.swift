@@ -48,7 +48,7 @@ struct LibraryView: View {
             .navigationBarHidden(true)
             .fileImporter(
                 isPresented: $showImporter,
-                allowedContentTypes: [.data],
+                allowedContentTypes: [.item],
                 allowsMultipleSelection: false
             ) { result in
                 handleImport(result)
@@ -263,6 +263,10 @@ struct LibraryView: View {
         switch result {
         case .success(let urls):
             guard let url = urls.first else { return }
+            guard url.pathExtension.lowercased() == "ipa" else {
+                alert = .error("Choose a .ipa file, not a .\(url.pathExtension) file.")
+                return
+            }
             isImporting = true
             Task {
                 do {

@@ -80,7 +80,7 @@ struct HomeView: View {
         }
         .fileImporter(
             isPresented: $showIPAImporter,
-            allowedContentTypes: [.data],
+            allowedContentTypes: [.item],
             allowsMultipleSelection: false
         ) { result in
             handleImport(result)
@@ -462,6 +462,11 @@ struct HomeView: View {
         switch result {
         case .success(let urls):
             guard let url = urls.first else { return }
+            guard url.pathExtension.lowercased() == "ipa" else {
+                importError = "Choose a .ipa file, not a .\(url.pathExtension) file."
+                showImportError = true
+                return
+            }
             isImporting = true
             Task {
                 do {

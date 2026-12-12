@@ -27,6 +27,8 @@ If direct install is a hard requirement, the next step is the pairing-based inst
 ## Features
 
 - Import a `.p12` / `.pfx` and matching `.mobileprovision` with a password.
+- Open `.p12`, `.mobileprovision`, `.cer`, and `.ipa` files directly from the iOS Files app.
+- Load an optional `.cer` / `.crt` public certificate (signing still needs the `.p12` private key).
 - Validate that the certificate belongs to the profile, that the profile is for iOS, and that it has not expired.
 - Keep the `.p12` password in **Keychain**, not in the project or a plist.
 - Import an IPA and read its bundle ID, name, version, minimum iOS, size, and icon without uploading it.
@@ -122,9 +124,12 @@ If installation fails, the usual causes are:
 
 First, move the `.p12`, the `.mobileprovision`, and the IPA you want to sign onto the iPhone (AirDrop, iCloud Drive, Files, or any file provider). TolaSIGN imports them from the Files picker; it never asks for an Apple ID.
 
+You can also tap a supported file in **Files → Share → TolaSIGN** (or **Open in TolaSIGN**). TolaSIGN routes `.ipa` files to the import library, and `.p12` / `.mobileprovision` / `.cer` files to the certificate importer.
+
 1. **Certificates → +**
    - Choose the `.p12`.
    - Choose the matching `.mobileprovision`.
+   - Optionally choose a `.cer` / `.crt` to load the public certificate. A `.cer` alone cannot sign; it has no private key.
    - Enter the `.p12` password and an optional display name.
    - TolaSIGN checks the team ID and certificate bytes against the profile before saving.
 
@@ -154,6 +159,7 @@ First, move the `.p12`, the `.mobileprovision`, and the IPA you want to sign ont
 
 | Rule | Why it matters |
 | --- | --- |
+| `.p12` is the signing identity | A `.cer` contains only the public certificate. Without the private key inside the `.p12`, TolaSIGN cannot sign. |
 | Profile must include the iPhone's UDID | Development and ad hoc profiles only install on listed devices. |
 | Certificate must be inside the profile | iOS checks that the app was signed by an allowed certificate. |
 | Bundle ID must match the profile | An explicit App ID allows one identifier; a wildcard allows matching identifiers. |
@@ -168,6 +174,12 @@ First, move the `.p12`, the `.mobileprovision`, and the IPA you want to sign ont
 ---
 
 ## Troubleshooting
+
+**The import picker opens, but files are greyed out or tapping a file does nothing.**
+Update to the build that includes the `.item` picker change. In the picker, tap **Browse**, then **On My iPhone** or **iCloud Drive**. If a file shows a cloud icon, tap it to download it before selecting. The files must already be on the iPhone; the picker cannot see files that exist only on a Windows PC or in GitHub.
+
+**“A .cer cannot be used to sign.”**
+That is expected. A `.cer` is only the public certificate. Export the identity as a `.p12` / `.pfx` **with its private key** and import that instead. The `.cer` row in TolaSIGN is for inspection only.
 
 **“The .p12 certificate is not one of the certificates inside this profile.”**
 The profile was generated for a different certificate. Export the certificate that appears in the profile, or regenerate the profile with this certificate.

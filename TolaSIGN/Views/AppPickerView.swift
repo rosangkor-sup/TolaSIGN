@@ -83,7 +83,7 @@ struct AppPickerView: View {
             }
             .fileImporter(
                 isPresented: $showImporter,
-                allowedContentTypes: [.data],
+                allowedContentTypes: [.item],
                 allowsMultipleSelection: false
             ) { result in
                 handleImport(result)
@@ -107,6 +107,11 @@ struct AppPickerView: View {
         switch result {
         case .success(let urls):
             guard let url = urls.first else { return }
+            guard url.pathExtension.lowercased() == "ipa" else {
+                errorMessage = "Choose a .ipa file, not a .\(url.pathExtension) file."
+                showError = true
+                return
+            }
             isImporting = true
             Task {
                 do {
