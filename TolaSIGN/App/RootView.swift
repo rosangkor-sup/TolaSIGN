@@ -63,8 +63,7 @@ struct RootView: View {
                 router.selectedTab = 0
                 router.appToSign = app
             case "p12", "pfx", "mobileprovision", "provisionprofile", "cer", "crt", "der":
-                let pending = try readCredentialFile(from: url)
-                router.pendingCredentialFile = pending
+                router.pendingCredentialFile = try await PendingCredentialFile.read(from: url)
             default:
                 throw TolaSIGNError.underlying(
                     "TolaSIGN can open .ipa, .p12, .mobileprovision, and .cer files."
@@ -76,29 +75,5 @@ struct RootView: View {
             showImportError = true
             Haptics.error()
         }
-    }
-
-    private func readCredentialFile(from url: URL) throws -> PendingCredentialFile {
-        guard let kind = PendingCredentialFile.kind(forExtension: url.pathExtension) else {
-            throw TolaSIGNError.underlying("Unsupported certificate or profile file.")
-        }
-
-        let accessed = url.startAccessingSecurityScopedResource()
-        defer {
-            if accessed {
-                url.stopAccessingSecurityScopedResource()
-            }
-        }
-
-        let data = try Data(contentsOf: url)
-        guard !data.isEmpty else {
-            throw TolaSIGNError.fileAccess
-        }
-
-        return PendingCredentialFile(
-            fileName: url.lastPathComponent,
-            data: data,
-            kind: kind
-        )
     }
 }

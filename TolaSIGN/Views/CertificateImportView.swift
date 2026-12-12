@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 struct CertificateImportView: View {
@@ -8,24 +9,22 @@ struct CertificateImportView: View {
     @EnvironmentObject private var certificates: CertificateStore
     @Environment(\.dismiss) private var dismiss
 
-    @State private var p12Data: Data?
-    @State private var p12Name: String?
-    @State private var profileData: Data?
-    @State private var profileName: String?
-    @State private var certificateData: Data?
+    @State private var p12: PendingCredentialFile?
+    @State private var profile: PendingCredentialFile?
     @State private var certificateName: String?
     @State private var didLoadInitialFile = false
     @State private var password = ""
     @State private var displayName = ""
     @State private var showPassword = false
-    @State private var pickTarget: PickTarget?
     @State private var showPicker = false
+    @State private var pickedURL: URL?
+    @State private var isReading = false
     @State private var isSaving = false
     @State private var errorMessage: String?
     @State private var showError = false
 
     private var canSave: Bool {
-        p12Data != nil && profileData != nil && !isSaving
+        p12 != nil && profile != nil && !isReading && !isSaving
     }
 
     var body: some View {
@@ -37,6 +36,11 @@ struct CertificateImportView: View {
                     VStack(alignment: .leading, spacing: 18) {
                         header
 
+                        if isReading {
+                            ProgressView("Reading file…")
+                                .foregroundStyle(Theme.textSecondary)
+                        }
+
                         GlassCard {
                             VStack(alignment: .leading, spacing: 13) {
                                 sectionLabel("1", "Certificate", "The .p12 exported from Keychain Access or your signing service.")
@@ -44,11 +48,10 @@ struct CertificateImportView: View {
                                     icon: "key.horizontal.fill",
                                     title: "Private key",
                                     subtitle: "Choose a .p12 or .pfx file",
-                                    fileName: p12Name
-                                ) {
-                                    pickTarget = .p12
-                                    showPicker = true
-                                }
+                                    fileName: p12?.fileName,
+                                    action: openPicker
+                                )
+                                .disabled(isReading)
                             }
                         }
 
@@ -58,12 +61,11 @@ struct CertificateImportView: View {
                                 FilePickRow(
                                     icon: "doc.badge.gearshape",
                                     title: "Profile",
-                                    subtitle: "Choose a .mobileprovision file",
-                                    fileName: profileName
-                                ) {
-                                    pickTarget = .profile
-                                    showPicker = true
-                                }
+                                    subtitle: "Choose a .mobileprovision or .provisionprofile file",
+                                    fileName: profile?.fileName,
+                                    action: openPicker
+                                )
+                                .disabled(isReading)
                             }
                         }
 
@@ -74,13 +76,12 @@ struct CertificateImportView: View {
                                     icon: "checkmark.seal",
                                     title: "Certificate",
                                     subtitle: "Choose a .cer, .crt, or .der file",
-                                    fileName: certificateName
-                                ) {
-                                    pickTarget = .certificate
-                                    showPicker = true
-                                }
+                                    fileName: certificateName,
+                                    action: openPicker
+                                )
+                                .disabled(isReading)
 
-                                if certificateData != nil {
+                                if certificateName != nil && (p12 == nil || profile == nil) {
                                     Text("This is the public half only. To sign, also import the .p12 that contains the private key and the matching .mobileprovision.")
                                         .font(.system(size: 10.5, weight: .medium, design: .rounded))
                                         .foregroundStyle(Theme.warning)
@@ -206,12 +207,12 @@ struct CertificateImportView: View {
                         .disabled(isSaving)
                 }
             }
-            .fileImporter(
-                isPresented: $showPicker,
-                allowedContentTypes: [.item],
-                allowsMultipleSelection: false
-            ) { result in
-                handlePick(result)
+            .sheet(isPresented: $showPicker, onDismiss: importPickedFile) {
+                CredentialDocumentPicker { url in
+                    pickedURL = url
+                    showPicker = false
+                }
+                .ignoresSafeArea()
             }
             .alert("Could not import certificate", isPresented: $showError) {
                 Button("OK", role: .cancel) {}
@@ -226,17 +227,17 @@ struct CertificateImportView: View {
     private func loadInitialFile() {
         guard !didLoadInitialFile, let initialFile else { return }
         didLoadInitialFile = true
+        apply(initialFile)
+    }
 
-        switch initialFile.kind {
+    private func apply(_ file: PendingCredentialFile) {
+        switch file.kind {
         case .p12:
-            p12Data = initialFile.data
-            p12Name = initialFile.fileName
+            p12 = file
         case .provision:
-            profileData = initialFile.data
-            profileName = initialFile.fileName
+            profile = file
         case .certificate:
-            certificateData = initialFile.data
-            certificateName = initialFile.fileName
+            certificateName = file.fileName
         }
     }
 
@@ -283,76 +284,36 @@ struct CertificateImportView: View {
         }
     }
 
-    private func handlePick(_ result: Result<[URL], Error>) {
-        guard let target = pickTarget else { return }
-        defer { pickTarget = nil }
+    private func openPicker() {
+        showPicker = true
+    }
 
-        let allowedExtensions: Set<String>
-        switch target {
-        case .p12:
-            allowedExtensions = ["p12", "pfx"]
-        case .profile:
-            allowedExtensions = ["mobileprovision", "provisionprofile"]
-        case .certificate:
-            allowedExtensions = ["cer", "crt", "der"]
-        }
+    private func importPickedFile() {
+        guard let url = pickedURL else { return }
+        pickedURL = nil
+        isReading = true
+        errorMessage = nil
 
-        switch result {
-        case .success(let urls):
-            guard let url = urls.first else { return }
-            guard allowedExtensions.contains(url.pathExtension.lowercased()) else {
-                errorMessage = "Choose a file with one of these extensions: \(allowedExtensions.sorted().joined(separator: ", "))."
-                showError = true
-                return
-            }
-
-            let accessed = url.startAccessingSecurityScopedResource()
-            defer {
-                if accessed {
-                    url.stopAccessingSecurityScopedResource()
-                }
-            }
-
+        Task {
+            defer { isReading = false }
             do {
-                let data = try Data(contentsOf: url)
-                guard !data.isEmpty else {
-                    throw TolaSIGNError.fileAccess
-                }
-                switch target {
-                case .p12:
-                    p12Data = data
-                    p12Name = url.lastPathComponent
-                case .profile:
-                    profileData = data
-                    profileName = url.lastPathComponent
-                case .certificate:
-                    certificateData = data
-                    certificateName = url.lastPathComponent
-                }
-                errorMessage = nil
+                apply(try await PendingCredentialFile.read(from: url))
             } catch {
                 errorMessage = error.localizedDescription
                 showError = true
             }
-
-        case .failure(let error):
-            if (error as NSError).code == NSUserCancelledError {
-                return
-            }
-            errorMessage = error.localizedDescription
-            showError = true
         }
     }
 
     private func save() {
-        guard let p12Data, let profileData else { return }
+        guard canSave, let p12, let profile else { return }
         isSaving = true
         errorMessage = nil
 
         do {
             _ = try certificates.importCertificate(
-                p12Data: p12Data,
-                profileData: profileData,
+                p12Data: p12.data,
+                profileData: profile.data,
                 password: password,
                 displayName: displayName
             )
@@ -368,12 +329,39 @@ struct CertificateImportView: View {
     }
 }
 
-private enum PickTarget: String, Identifiable {
-    case p12
-    case profile
-    case certificate
+private struct CredentialDocumentPicker: UIViewControllerRepresentable {
+    let onSelection: (URL?) -> Void
 
-    var id: String { rawValue }
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        // Providers can give credential files generic types. Classify them by filename after selection.
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: false)
+        picker.delegate = context.coordinator
+        picker.shouldShowFileExtensions = true
+        return picker
+    }
+
+    func updateUIViewController(_ picker: UIDocumentPickerViewController, context: Context) {}
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onSelection: onSelection)
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        let onSelection: (URL?) -> Void
+
+        init(onSelection: @escaping (URL?) -> Void) {
+            self.onSelection = onSelection
+        }
+
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            onSelection(urls.first)
+        }
+
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+            onSelection(nil)
+        }
+    }
 }
 
 private struct FilePickRow: View {
@@ -417,6 +405,7 @@ private struct FilePickRow: View {
                 RoundedRectangle(cornerRadius: 15, style: .continuous)
                     .strokeBorder(Theme.stroke, lineWidth: 1)
             )
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
