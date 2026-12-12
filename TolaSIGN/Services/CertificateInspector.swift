@@ -26,9 +26,14 @@ enum CertificateInspector {
         }
 
         guard let first = array.first,
-              let identity = first[kSecImportItemIdentity as String] as? SecIdentity else {
+              let identityValue = first[kSecImportItemIdentity as String] else {
             throw TolaSIGNError.underlying("The .p12 does not contain a signing identity.")
         }
+
+        // SecPKCS12Import always stores a SecIdentity under this key. A
+        // conditional downcast to a CoreFoundation type is a compile error in
+        // newer Swift versions, so force the cast after checking the key.
+        let identity = identityValue as! SecIdentity
 
         var certificate: SecCertificate?
         let copyStatus = SecIdentityCopyCertificate(identity, &certificate)
