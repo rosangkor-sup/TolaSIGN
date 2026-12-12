@@ -11,6 +11,7 @@ xcuserdata/
 # Swift Package Manager
 .swiftpm/
 .build/
+.dependencies/
 
 # macOS
 .DS_Store

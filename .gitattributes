@@ -3,3 +3,4 @@
 *.ipa binary
 *.p12 binary
 *.mobileprovision binary
+scripts/*.patch whitespace=-space-before-tab

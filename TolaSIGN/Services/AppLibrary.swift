@@ -77,7 +77,7 @@ final class AppLibrary: ObservableObject {
                 iconFileName: iconFileName
             )
             let updatedImports = [app] + imported
-            try writeIndex(imported: updatedImports)
+            try writeIndex(imported: updatedImports, signed: signed)
             imported = updatedImports
             return app
         } catch {
@@ -89,45 +89,41 @@ final class AppLibrary: ObservableObject {
         }
     }
 
-    func addSigned(_ app: SignedApp) {
-        var signedApp = app
-        if let iconFileName = app.iconFileName {
-            let source = AppPaths.icons.appendingPathComponent(iconFileName)
-            if fileManager.fileExists(atPath: source.path) {
-                let newFileName = "\(app.id.uuidString).png"
-                let destination = AppPaths.icons.appendingPathComponent(newFileName)
-                do {
-                    try fileManager.copyItem(at: source, to: destination)
-                    signedApp.iconFileName = newFileName
-                } catch {
-                    // Reuse the original icon reference if the copy fails.
-                }
-            }
+    func signedApp(for request: SigningRequest) -> SignedApp? {
+        signed.first { app in
+            app.signingRequest == request && app.size > 0 && fileSize(at: app.fileURL) == app.size
         }
-        signed.insert(signedApp, at: 0)
-        save()
+    }
+
+    func addSigned(_ app: SignedApp) throws {
+        let updatedSigned = [app] + signed
+        try writeIndex(imported: imported, signed: updatedSigned)
+        signed = updatedSigned
     }
 
     func delete(_ app: ImportedApp) {
         try? fileManager.removeItem(at: app.fileURL)
-        if let iconURL = app.iconURL {
-            try? fileManager.removeItem(at: iconURL)
-        }
         imported.removeAll(where: { $0.id == app.id })
+        deleteUnusedIcon(app.iconFileName)
         save()
     }
 
     func delete(_ app: SignedApp) {
         try? fileManager.removeItem(at: app.fileURL)
-        if let iconURL = app.iconURL {
-            try? fileManager.removeItem(at: iconURL)
-        }
         signed.removeAll(where: { $0.id == app.id })
+        deleteUnusedIcon(app.iconFileName)
         save()
     }
 
     func clearTemporaryFiles() {
         try? AppPaths.clearTemporary()
+    }
+
+    private func deleteUnusedIcon(_ fileName: String?) {
+        guard let fileName,
+              !imported.contains(where: { $0.iconFileName == fileName }),
+              !signed.contains(where: { $0.iconFileName == fileName }) else { return }
+        try? fileManager.removeItem(at: AppPaths.icons.appendingPathComponent(fileName))
     }
 
     private func saveIcon(_ data: Data?, id: UUID) -> String? {
@@ -162,13 +158,13 @@ final class AppLibrary: ObservableObject {
 
     private func save() {
         do {
-            try writeIndex(imported: imported)
+            try writeIndex(imported: imported, signed: signed)
         } catch {
             print("TolaSIGN: could not save the library: \(error)")
         }
     }
 
-    private func writeIndex(imported: [ImportedApp]) throws {
+    private func writeIndex(imported: [ImportedApp], signed: [SignedApp]) throws {
         let data = try JSONEncoder().encode(LibraryData(imported: imported, signed: signed))
         try data.write(to: indexURL, options: [.atomic, .completeFileProtection])
     }

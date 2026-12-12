@@ -67,10 +67,28 @@ enum IPAInspector {
             throw TolaSIGNError.missingPayload
         }
 
-        guard let app = contents.first(where: { $0.pathExtension.lowercased() == "app" }) else {
-            throw TolaSIGNError.missingApp
+        let apps = contents.filter { $0.pathExtension.lowercased() == "app" }
+        guard let app = apps.first else { throw TolaSIGNError.missingApp }
+        guard apps.count == 1 else {
+            throw TolaSIGNError.underlying("The IPA must contain one main app in Payload.")
         }
         return app
+    }
+
+    static func packageSignedPayload(
+        at payload: URL, appName: String, executable: String, to destination: URL, compress: Bool
+    ) throws {
+        try FileManager.default.zipItem(
+            at: payload, to: destination, shouldKeepParent: true,
+            compressionMethod: compress ? .deflate : .none
+        )
+        let archive = try Archive(url: destination, accessMode: .read)
+        let path = "Payload/\(appName)"
+        guard archive["\(path)/embedded.mobileprovision"] != nil,
+              archive["\(path)/_CodeSignature/CodeResources"] != nil,
+              archive["\(path)/\(executable)"] != nil else {
+            throw TolaSIGNError.invalidIPA
+        }
     }
 
     private static func isMainInfoPlist(_ path: String) -> Bool {
@@ -185,7 +203,8 @@ enum AppBundleReader {
             ?? appURL.deletingPathExtension().lastPathComponent
 
         let executable = string(plist["CFBundleExecutable"])
-        guard !executable.isEmpty else {
+        guard !executable.isEmpty,
+              executable != ".", executable != "..", !executable.contains("/") else {
             throw TolaSIGNError.missingInfoPlist
         }
 

@@ -3,6 +3,7 @@ import SwiftUI
 
 struct SettingsView: View {
     @EnvironmentObject private var library: AppLibrary
+    @EnvironmentObject private var signing: SigningService
 
     @State private var importedBytes: Int64 = 0
     @State private var signedBytes: Int64 = 0
@@ -36,6 +37,7 @@ struct SettingsView: View {
             .onAppear(perform: refreshStorage)
             .alert("Clear temporary files?", isPresented: $showClearConfirmation) {
                 Button("Clear", role: .destructive) {
+                    guard !signing.isSigning else { return }
                     library.clearTemporaryFiles()
                     refreshStorage()
                     Haptics.success()
@@ -79,6 +81,7 @@ struct SettingsView: View {
                     Label("Clear temporary files", systemImage: "trash.slash")
                 }
                 .buttonStyle(SecondaryButtonStyle())
+                .disabled(signing.isSigning)
                 .padding(.top, 4)
 
                 Text("Signed and imported files are visible in Files → On My iPhone → TolaSIGN.")

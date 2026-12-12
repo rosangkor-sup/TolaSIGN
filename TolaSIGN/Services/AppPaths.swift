@@ -102,16 +102,6 @@ enum AppPaths {
         return total
     }
 
-    static func uniqueFileURL(in directory: URL, baseName: String, pathExtension: String) -> URL {
-        let cleanBase = baseName.sanitizedFileName
-        var candidate = directory.appendingPathComponent("\(cleanBase).\(pathExtension)")
-        var counter = 2
-        while FileManager.default.fileExists(atPath: candidate.path) {
-            candidate = directory.appendingPathComponent("\(cleanBase)-\(counter).\(pathExtension)")
-            counter += 1
-        }
-        return candidate
-    }
 }
 
 extension String {

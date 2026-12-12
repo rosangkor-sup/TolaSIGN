@@ -53,7 +53,7 @@ struct SignedAppDetailView: View {
                                 Haptics.tap()
                                 activeSheet = .install
                             } label: {
-                                Label("How to install", systemImage: "arrow.down.app")
+                                Label("Install on iPhone", systemImage: "arrow.down.app")
                             }
                             .buttonStyle(SecondaryButtonStyle())
                         }

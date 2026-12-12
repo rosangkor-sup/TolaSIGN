@@ -8,6 +8,7 @@ if ! command -v xcodegen >/dev/null 2>&1; then
   exit 1
 fi
 
+bash scripts/prepare-zsign.sh
 xcodegen generate
 
 xcodebuild \
@@ -22,10 +23,12 @@ xcodebuild \
   CODE_SIGN_IDENTITY="" \
   build
 
-rm -rf Payload TolaSIGN-unsigned.ipa
-mkdir -p Payload
-cp -R build/Build/Products/Release-iphoneos/TolaSIGN.app Payload/
-zip -qry TolaSIGN-unsigned.ipa Payload
+staging="$(mktemp -d "$PWD/build/ipa.XXXXXX")"
+trap 'rm -rf -- "$staging"' EXIT
+mkdir "$staging/Payload"
+ditto build/Build/Products/Release-iphoneos/TolaSIGN.app "$staging/Payload/TolaSIGN.app"
+(cd "$staging" && zip -qry TolaSIGN-unsigned.ipa Payload)
+mv -f "$staging/TolaSIGN-unsigned.ipa" TolaSIGN-unsigned.ipa
 
 shasum -a 256 TolaSIGN-unsigned.ipa
 echo "Wrote $(pwd)/TolaSIGN-unsigned.ipa"

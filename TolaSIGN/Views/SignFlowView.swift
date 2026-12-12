@@ -8,7 +8,7 @@ struct SignFlowView: View {
     @EnvironmentObject private var certificates: CertificateStore
     @Environment(\.dismiss) private var dismiss
 
-    @StateObject private var signing = SigningService()
+    @EnvironmentObject private var signing: SigningService
     @State private var selectedCertificateID: UUID?
     @State private var options = SigningOptions()
     @State private var showAdvanced = false
@@ -21,7 +21,13 @@ struct SignFlowView: View {
            let certificate = certificates.certificates.first(where: { $0.id == selectedCertificateID }) {
             return certificate
         }
-        return certificates.preferredCertificate
+        return preferredCertificate
+    }
+
+    private var preferredCertificate: SigningCertificate? {
+        certificates.certificates.first {
+            $0.validity != .expired && $0.supports(bundleIdentifier: app.bundleIdentifier)
+        } ?? certificates.preferredCertificate
     }
 
     private var effectiveBundleID: String {
@@ -118,7 +124,8 @@ struct SignFlowView: View {
             }
             .onAppear {
                 if selectedCertificateID == nil {
-                    selectedCertificateID = certificates.preferredCertificate?.id
+                    signing.reset()
+                    selectedCertificateID = preferredCertificate?.id
                     prepareDefaultBundleID()
                 }
             }
@@ -126,10 +133,9 @@ struct SignFlowView: View {
                 prepareDefaultBundleID()
             }
             .onChange(of: activeSheet) { _ in
-                if selectedCertificateID == nil || selectedCertificate == nil {
-                    selectedCertificateID = certificates.preferredCertificate?.id
+                if !certificates.certificates.contains(where: { $0.id == selectedCertificateID }) {
+                    selectedCertificateID = preferredCertificate?.id
                 }
-                prepareDefaultBundleID()
             }
             .sheet(item: $activeSheet) { sheet in
                 switch sheet {
@@ -182,6 +188,7 @@ struct SignFlowView: View {
                                 .foregroundStyle(Theme.textTertiary)
                         }
                     }
+
                 }
 
                 Spacer(minLength: 0)
@@ -343,6 +350,11 @@ struct SignFlowView: View {
                     field("Display name", text: $options.customDisplayName, placeholder: app.displayName, keyboard: .default)
                     field("Version", text: $options.customVersion, placeholder: app.version, keyboard: .numbersAndPunctuation)
 
+                    Toggle("Compress signed IPA", isOn: $options.compressOutput)
+                        .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                        .foregroundStyle(Theme.textPrimary)
+                        .tint(Theme.accent)
+
                     Toggle(isOn: $options.removeExtensions) {
                         VStack(alignment: .leading, spacing: 3) {
                             Text("Remove app extensions")
@@ -450,10 +462,7 @@ struct SignFlowView: View {
 
     private func prepareDefaultBundleID() {
         guard let certificate = selectedCertificate else { return }
-        if certificate.isWildcard {
-            return
-        }
-        if certificate.bundleIdentifier != app.bundleIdentifier {
+        if !certificate.isWildcard && certificate.bundleIdentifier != app.bundleIdentifier {
             options.customBundleIdentifier = certificate.bundleIdentifier
         } else {
             options.customBundleIdentifier = ""
@@ -469,7 +478,8 @@ struct SignFlowView: View {
     }
 
     private func beginSign() {
-        guard let certificate = selectedCertificate else { return }
+        guard canSign, let certificate = selectedCertificate else { return }
+        let selectedOptions = options
         Haptics.tap()
 
         Task {
@@ -479,9 +489,9 @@ struct SignFlowView: View {
                     app: app,
                     certificate: certificate,
                     secret: secret,
-                    options: options
+                    options: selectedOptions,
+                    library: library
                 )
-                library.addSigned(signed)
                 activeSheet = .result(signed)
                 Haptics.success()
             } catch {

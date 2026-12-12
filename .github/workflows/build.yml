@@ -25,17 +25,11 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
-      - name: Generate Xcode project
-        run: xcodegen generate
-
-      - name: Resolve Swift packages
-        run: |
-          xcodebuild -resolvePackageDependencies \
-            -project TolaSIGN.xcodeproj \
-            -scheme TolaSIGN
-
       - name: Build and package unsigned IPA
         run: bash scripts/build-unsigned-ipa.sh
+
+      - name: Check import, packaging, and installation metadata
+        run: bash scripts/check-workflow.sh
 
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4

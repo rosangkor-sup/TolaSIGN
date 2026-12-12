@@ -5,6 +5,8 @@ struct SignResultView: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var activeSheet: SignResultSheet?
+    @State private var showInstallPrompt = false
+    @State private var didAskToInstall = false
 
     var body: some View {
         NavigationStack {
@@ -29,7 +31,7 @@ struct SignResultView: View {
                                 Haptics.tap()
                                 activeSheet = .install
                             } label: {
-                                Label("How to install", systemImage: "arrow.down.app")
+                                Label("Install on iPhone", systemImage: "arrow.down.app")
                             }
                             .buttonStyle(SecondaryButtonStyle())
                         }
@@ -56,6 +58,19 @@ struct SignResultView: View {
                     InstallGuideView(signed: signed)
                 }
             }
+            .task {
+                guard !didAskToInstall else { return }
+                await Task.yield()
+                guard !Task.isCancelled else { return }
+                didAskToInstall = true
+                showInstallPrompt = true
+            }
+            .alert("Install \(signed.displayName)?", isPresented: $showInstallPrompt) {
+                Button("Install now") { activeSheet = .install }
+                Button("Later", role: .cancel) {}
+            } message: {
+                Text("The signed IPA is ready. You can also install it later from Library.")
+            }
         }
     }
 
@@ -78,7 +93,7 @@ struct SignResultView: View {
                 Text("Signed successfully")
                     .font(.system(size: 23, weight: .bold, design: .rounded))
                     .foregroundStyle(Theme.textPrimary)
-                Text("The profile is embedded and every Mach-O in the bundle was re-signed.")
+                Text("The provisioning profile and signed app are packaged in one IPA.")
                     .font(.system(size: 12, weight: .medium, design: .rounded))
                     .foregroundStyle(Theme.textSecondary)
                     .multilineTextAlignment(.center)
@@ -132,31 +147,9 @@ struct SignResultView: View {
     }
 
     private var installNote: some View {
-        VStack(spacing: 10) {
-            HStack(alignment: .top, spacing: 9) {
-                Image(systemName: "info.circle.fill")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Theme.info)
-                Text("iOS does not let a sandboxed app install another app. Share the IPA to SideStore or AltStore, or use Sideloadly on a computer.")
-                    .font(.system(size: 10.5, weight: .medium, design: .rounded))
-                    .foregroundStyle(Theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(Theme.info.opacity(0.07))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(Theme.info.opacity(0.15), lineWidth: 1)
-            )
-
-            Text("Saved in Files → On My iPhone → TolaSIGN → Signed")
-                .font(.system(size: 9.5, weight: .medium, design: .rounded))
-                .foregroundStyle(Theme.textTertiary)
-        }
+        Text("Saved in Files → On My iPhone → TolaSIGN → Signed")
+            .font(.system(size: 9.5, weight: .medium, design: .rounded))
+            .foregroundStyle(Theme.textTertiary)
     }
 }
 

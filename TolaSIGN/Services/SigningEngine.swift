@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import ZIPFoundation
 import Zsign
@@ -7,21 +8,17 @@ struct SigningEngine {
         app: ImportedApp,
         certificate: SigningCertificate,
         secret: CertificateSecret,
-        options: SigningOptions,
-        progress: @escaping (SigningStage) -> Void
+        request: SigningRequest,
+        progress: (SigningStage) -> Void
     ) throws -> SignedApp {
         let fileManager = FileManager.default
-        let workDirectory = AppPaths.temp
-            .appendingPathComponent("Sign-\(UUID().uuidString)", isDirectory: true)
-        defer {
-            try? fileManager.removeItem(at: workDirectory)
-        }
+        let options = request.options
+        let id = UUID()
+        let workDirectory = AppPaths.temp.appendingPathComponent("Sign-\(id.uuidString)", isDirectory: true)
+        defer { try? fileManager.removeItem(at: workDirectory) }
 
         progress(.preparing)
-
-        guard fileManager.fileExists(atPath: app.fileURL.path) else {
-            throw TolaSIGNError.invalidIPA
-        }
+        guard fileManager.fileExists(atPath: app.fileURL.path) else { throw TolaSIGNError.invalidIPA }
         guard fileManager.fileExists(atPath: secret.p12URL.path),
               fileManager.fileExists(atPath: secret.profileURL.path) else {
             throw TolaSIGNError.missingCertificateFiles
@@ -33,171 +30,125 @@ struct SigningEngine {
             throw TolaSIGNError.underlying("The custom version must look like 1.2 or 1.2.3.")
         }
 
-        let profile: ProvisioningProfile
-        do {
-            let profileData = try Data(contentsOf: secret.profileURL)
-            profile = try ProvisioningProfile.parse(data: profileData)
-        } catch let error as TolaSIGNError {
-            throw error
-        } catch {
-            throw TolaSIGNError.invalidProfile
-        }
-
+        let profileData = try Data(contentsOf: secret.profileURL)
+        let profile = try ProvisioningProfile.parse(data: profileData)
         guard profile.expirationDate > Date() else {
             throw TolaSIGNError.profileExpired(profile.expirationDate)
         }
 
         try fileManager.createDirectory(at: workDirectory, withIntermediateDirectories: true)
-
-        // zsign writes its cache relative to the process working directory.
-        // Point that at the temporary job folder so it is cleaned up with the job.
-        let previousWorkingDirectory = fileManager.currentDirectoryPath
-        _ = fileManager.changeCurrentDirectoryPath(workDirectory.path)
-        defer {
-            _ = fileManager.changeCurrentDirectoryPath(previousWorkingDirectory)
-        }
-
         progress(.unpacking)
         do {
             try fileManager.unzipItem(at: app.fileURL, to: workDirectory)
         } catch {
-            throw TolaSIGNError.invalidIPA
+            throw TolaSIGNError.underlying("Could not unpack the IPA. \(error.localizedDescription)")
         }
 
-        let payloadURL = workDirectory.appendingPathComponent("Payload", isDirectory: true)
-        guard fileManager.fileExists(atPath: payloadURL.path) else {
-            throw TolaSIGNError.missingPayload
+        let payload = workDirectory.appendingPathComponent("Payload", isDirectory: true)
+        let appURL = try IPAInspector.appBundleURL(in: payload)
+        let originalInfo = try AppBundleReader.read(at: appURL)
+        let executable = appURL.appendingPathComponent(originalInfo.executable)
+        let executableAttributes = try fileManager.attributesOfItem(atPath: executable.path)
+        guard executableAttributes[.type] as? FileAttributeType == .typeRegular else {
+            throw TolaSIGNError.missingInfoPlist
         }
-
-        let appURL = try IPAInspector.appBundleURL(in: payloadURL)
-        var bundleInfo = try AppBundleReader.read(at: appURL)
-
-        let targetBundleIdentifier = options.normalizedBundleIdentifier.isEmpty
-            ? bundleInfo.bundleIdentifier
-            : options.normalizedBundleIdentifier
-
-        guard profile.supports(bundleIdentifier: targetBundleIdentifier) else {
-            throw TolaSIGNError.profileMismatch(
-                app: targetBundleIdentifier,
-                profile: certificate.bundleIdentifier
+        if let permissions = executableAttributes[.posixPermissions] as? NSNumber,
+           permissions.intValue & 0o100 == 0 {
+            try fileManager.setAttributes(
+                [.posixPermissions: permissions.intValue | 0o111], ofItemAtPath: executable.path
             )
         }
 
+        let targetBundleID = options.customBundleIdentifier.isEmpty
+            ? originalInfo.bundleIdentifier : options.customBundleIdentifier
+        guard profile.supports(bundleIdentifier: targetBundleID) else {
+            throw TolaSIGNError.profileMismatch(app: targetBundleID, profile: profile.bundleIdentifier)
+        }
         if options.removeExtensions {
             for folder in ["PlugIns", "Watch", "Extensions", "AppClips"] {
-                try? fileManager.removeItem(at: appURL.appendingPathComponent(folder))
+                let url = appURL.appendingPathComponent(folder)
+                if fileManager.fileExists(atPath: url.path) {
+                    try fileManager.removeItem(at: url)
+                }
             }
         }
 
         progress(.signing)
-        let signed = Zsign.sign(
-            appPath: appURL.path,
-            provisionPath: secret.profileURL.path,
-            p12Path: secret.p12URL.path,
-            p12Password: secret.password,
-            entitlementsPath: "",
-            customIdentifier: options.normalizedBundleIdentifier,
-            customName: options.normalizedDisplayName,
-            customVersion: options.normalizedVersion,
-            adhoc: false,
-            // The wrapper's removeProvision flag has had inconsistent semantics
-            // across zsign builds. Sign first, then write the profile ourselves
-            // below so the final .app always contains embedded.mobileprovision.
-            removeProvision: false,
-            completion: { _ in }
-        )
+        do {
+            // The signing library writes its cache relative to the working directory.
+            let previousDirectory = fileManager.currentDirectoryPath
+            guard fileManager.changeCurrentDirectoryPath(workDirectory.path) else {
+                throw TolaSIGNError.fileAccess
+            }
+            defer { _ = fileManager.changeCurrentDirectoryPath(previousDirectory) }
 
-        guard signed else {
-            throw TolaSIGNError.signingFailed
+            guard Zsign.sign(
+                appPath: appURL.path,
+                provisionPath: secret.profileURL.path,
+                p12Path: secret.p12URL.path,
+                p12Password: secret.password,
+                customIdentifier: options.customBundleIdentifier,
+                customName: options.customDisplayName,
+                customVersion: options.customVersion,
+                removeProvision: false,
+                completion: { _ in }
+            ) else {
+                throw TolaSIGNError.signingFailed
+            }
         }
 
         progress(.verifying)
-        bundleInfo = try AppBundleReader.read(at: appURL)
-        guard bundleInfo.bundleIdentifier == targetBundleIdentifier else {
-            throw TolaSIGNError.underlying(
-                "The signature was created, but the bundle identifier is still \(bundleInfo.bundleIdentifier)."
-            )
-        }
-
-        // Different zsign builds interpret the "removeProvision" flag
-        // differently. Enforce the outcome we need: the profile must be inside
-        // the .app before it is packaged.
-        let embeddedProfileURL = appURL.appendingPathComponent("embedded.mobileprovision")
-        if let profileData = try? Data(contentsOf: secret.profileURL) {
-            try? profileData.write(to: embeddedProfileURL, options: .atomic)
-        }
-        guard fileManager.fileExists(atPath: embeddedProfileURL.path) else {
+        let signedInfo = try AppBundleReader.read(at: appURL)
+        guard signedInfo.bundleIdentifier == targetBundleID,
+              Zsign.checkSigned(appExecutable: appURL.appendingPathComponent(signedInfo.executable).path) else {
             throw TolaSIGNError.signingFailed
         }
-
-        let executableURL = appURL.appendingPathComponent(bundleInfo.executable)
-        guard Zsign.checkSigned(appExecutable: executableURL.path) else {
-            throw TolaSIGNError.signingFailed
-        }
+        try verifyEmbeddedProfile(profileData, in: appURL)
 
         progress(.packaging)
-        removeZsignCache(in: workDirectory)
-
-        let outputName = options.normalizedDisplayName.isEmpty
-            ? bundleInfo.displayName
-            : options.normalizedDisplayName
-        let outputURL = AppPaths.uniqueFileURL(
-            in: AppPaths.signed,
-            baseName: "\(outputName)-TolaSIGN",
-            pathExtension: "ipa"
-        )
-
+        let name = signedInfo.displayName.sanitizedFileName
+        let output = AppPaths.signed.appendingPathComponent("\(name)-\(id.uuidString).ipa")
+        let staged = workDirectory.appendingPathComponent("signed.ipa")
+        let size: Int64
         do {
-            try fileManager.zipItem(
-                at: workDirectory,
-                to: outputURL,
-                shouldKeepParent: false,
-                compressionMethod: .deflate
+            try IPAInspector.packageSignedPayload(
+                at: payload, appName: appURL.lastPathComponent,
+                executable: signedInfo.executable, to: staged, compress: options.compressOutput
             )
+            let attributes = try fileManager.attributesOfItem(atPath: staged.path)
+            size = (attributes[.size] as? NSNumber)?.int64Value ?? 0
+            try fileManager.moveItem(at: staged, to: output)
         } catch {
-            try? fileManager.removeItem(at: outputURL)
             throw TolaSIGNError.packagingFailed(error.localizedDescription)
         }
 
-        let size: Int64
-        if let attributes = try? fileManager.attributesOfItem(atPath: outputURL.path),
-           let number = attributes[.size] as? NSNumber {
-            size = number.int64Value
-        } else {
-            size = 0
-        }
-
         return SignedApp(
-            id: UUID(),
-            fileName: outputURL.lastPathComponent,
-            displayName: outputName,
-            bundleIdentifier: bundleInfo.bundleIdentifier,
-            version: bundleInfo.version,
-            build: bundleInfo.build,
+            id: id,
+            fileName: output.lastPathComponent,
+            displayName: signedInfo.displayName,
+            bundleIdentifier: signedInfo.bundleIdentifier,
+            version: signedInfo.version,
+            build: signedInfo.build,
             size: size,
             signedAt: Date(),
             certificateName: certificate.displayName,
-            iconFileName: app.iconFileName
+            iconFileName: app.iconFileName,
+            signingRequest: request,
+            usesEnterpriseProfile: profile.isEnterprise
         )
     }
 
-    private func removeZsignCache(in directory: URL) {
-        let fileManager = FileManager.default
-        guard let enumerator = fileManager.enumerator(
-            at: directory,
-            includingPropertiesForKeys: [.isDirectoryKey],
-            options: []
-        ) else { return }
-
-        var targets: [URL] = []
-        for case let url as URL in enumerator {
-            if url.lastPathComponent == ".zsign_cache" {
-                targets.append(url)
-                enumerator.skipDescendants()
-            }
-        }
-        for target in targets {
-            try? fileManager.removeItem(at: target)
+    private func verifyEmbeddedProfile(_ profile: Data, in app: URL) throws {
+        let embedded = app.appendingPathComponent("embedded.mobileprovision")
+        let resources = app.appendingPathComponent("_CodeSignature/CodeResources")
+        let propertyList = try PropertyListSerialization.propertyList(
+            from: Data(contentsOf: resources), options: [], format: nil
+        ) as? [String: Any]
+        let files = propertyList?["files2"] as? [String: [String: Any]]
+        let hash = files?["embedded.mobileprovision"]?["hash2"] as? Data
+        guard (try? Data(contentsOf: embedded)) == profile,
+              hash == Data(SHA256.hash(data: profile)) else {
+            throw TolaSIGNError.underlying("The selected provisioning profile was not sealed into the signature.")
         }
     }
 }

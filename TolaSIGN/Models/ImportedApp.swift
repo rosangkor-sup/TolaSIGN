@@ -45,6 +45,8 @@ struct SignedApp: Identifiable, Codable, Equatable, Sendable {
     var signedAt: Date
     var certificateName: String
     var iconFileName: String?
+    var signingRequest: SigningRequest? = nil
+    var usesEnterpriseProfile: Bool? = nil
 
     var fileURL: URL {
         AppPaths.signed.appendingPathComponent(fileName)

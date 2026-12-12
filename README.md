@@ -6,21 +6,13 @@
 
 It is built for personal development, testing, and apps you own or have permission to modify. It is **not** a certificate provider, a piracy tool, or a way around Apple's signing checks.
 
-> **Status:** v0.1 MVP. The signing path is complete. The project is designed to build with Xcode 16 / XcodeGen and GitHub Actions, but it has not been compiled on this Windows machine. The first real compile happens in CI or on a Mac.
-
 ---
 
-## The install step (please read)
+## Install a signed IPA
 
-You asked for an app that signs an IPA **and installs it directly**. TolaSIGN can do the signing; the direct-install half is constrained by iOS itself:
+After signing, choose **Install now** to pass the IPA to an installer or **Later** to keep it in the Library. On the phone, an established installer such as SideStore can import it from **Files → On My iPhone → TolaSIGN → Signed**.
 
-- Apple gives sandboxed apps **no public API to install another app**. Apps cannot silently write to the Home Screen.
-- OTA installation (`itms-services`) needs an HTTPS manifest signed by a certificate the iPhone trusts. A local HTTP server or a self-signed certificate is rejected. iOS 18+ also adds entitlement requirements around local serving and opening the install URL.
-- The SideStore-style on-device route works through a VPN plus a lockdown pairing file, then AFC/installation commands. That needs extra setup, restricted Network Extension entitlements, and a computer for the initial pairing.
-
-So v0.1 does the reliable part: **it produces a correctly signed IPA and gives you a one-tap share sheet**, plus an install guide for SideStore, AltStore, Sideloadly, Finder/Configurator, and TrollStore. This is the same handoff used by other on-device signers.
-
-If direct install is a hard requirement, the next step is the pairing-based installer. It is a separate project-sized feature; see [Roadmap](#roadmap).
+For an in-house provisioning profile, **Install from HTTPS** exports a manifest for the signed IPA and opens Apple's wireless installer. Host both files on your organization's trusted HTTPS server and enter the manifest URL. iOS handles confirmation and validates the app. [Apple's in-house distribution guide](https://support.apple.com/guide/deployment/distribute-proprietary-in-house-apps-depce7cefc4d/web)
 
 ---
 
@@ -37,8 +29,9 @@ If direct install is a hard requirement, the next step is the pairing-based inst
 - Optional overrides: bundle identifier, display name, version.
 - Optional “remove app extensions” fallback for IPAs whose extensions need separate profiles.
 - Save signed IPAs to **Files → On My iPhone → TolaSIGN → Signed**.
-- Share/save the signed IPA, or follow the built-in install guide.
-- Everything runs locally. No account, no server, no analytics, no network requirement.
+- Reuse an existing result when the original IPA, certificate, and signing options match.
+- Package signed IPAs without compression by default. Enable **Compress signed IPA** in Advanced options for a smaller file.
+- Signing runs locally. Wireless installation uses the HTTPS server you configure.
 
 ---
 
@@ -76,6 +69,7 @@ The workflow builds with code signing disabled, so the artifact is unsigned. You
 
 ```bash
 brew install xcodegen
+bash scripts/prepare-zsign.sh
 xcodegen generate
 open TolaSIGN.xcodeproj
 ```
@@ -124,17 +118,16 @@ If installation fails, the usual causes are:
 
 First, move the `.p12`, the `.mobileprovision`, and the IPA you want to sign onto the iPhone (AirDrop, iCloud Drive, Files, or any file provider). TolaSIGN imports them from the Files picker; it never asks for an Apple ID.
 
-You can also tap a supported file in **Files → Share → TolaSIGN** (or **Open in TolaSIGN**). TolaSIGN routes `.ipa` files to the import library, and `.p12` / `.mobileprovision` / `.cer` files to the certificate importer.
+To start from the Files app, touch and hold the file, then choose **Share → TolaSIGN** or **Open in TolaSIGN** when available. TolaSIGN routes IPAs to the app library and credentials to the certificate importer.
 
 1. **Certificates → +**
-   - Choose the `.p12`.
-   - Choose the matching `.mobileprovision`.
+   - Select your `.p12` or `.pfx` and the matching `.mobileprovision` in Files, then tap **Open**. You can select both together.
    - Optionally choose a `.cer` / `.crt` to load the public certificate. A `.cer` alone cannot sign; it has no private key.
    - Enter the `.p12` password and an optional display name.
    - TolaSIGN checks the team ID and certificate bytes against the profile before saving.
 
 2. **Import an IPA**
-   - From the Home or Library screen, choose an `.ipa` from Files.
+   - From the Home or Library screen, select one `.ipa` in Files and tap **Open**.
    - TolaSIGN reads the bundle metadata and icon.
 
 3. **Sign**
@@ -145,7 +138,7 @@ You can also tap a supported file in **Files → Share → TolaSIGN** (or **Open
 
 4. **Export**
    - Tap **Share / Save IPA** and save it to Files, AirDrop it, or share it to SideStore/AltStore.
-   - Or open **How to install** for the available install paths.
+   - Choose **Install now** on the result screen or **Install on iPhone** in Library.
 
 5. **Install**
    - **SideStore / AltStore:** share the IPA into the app, or use its own import button.
@@ -169,14 +162,14 @@ You can also tap a supported file in **Files → Share → TolaSIGN** (or **Open
 
 **Free vs paid accounts:** a free Apple ID signature expires after 7 days and has a small app limit. A paid Apple Developer account typically gives one year (or the profile's expiration). TolaSIGN shows the profile's remaining days.
 
-**Export compatibility:** TolaSIGN uses `SecPKCS12Import` for the `.p12`. If your `.p12` was exported by OpenSSL 3 with modern AES-256/PBKDF2 defaults, older iOS versions (17.5 and earlier) can reject it even with the right password. Re-export with `-legacy`, or use a `.p12` exported from Keychain Access.
+**Export compatibility:** TolaSIGN tries Apple’s PKCS#12 decoder and falls back to the OpenSSL library used by its signing engine. If the file still cannot be decoded, get a fresh `.p12` export with the certificate and its matching private key.
 
 ---
 
 ## Troubleshooting
 
 **The import picker opens, but files are greyed out or tapping a file does nothing.**
-Update to the build that includes the `.item` picker change. In the picker, tap **Browse**, then **On My iPhone** or **iCloud Drive**. If a file shows a cloud icon, tap it to download it before selecting. The files must already be on the iPhone; the picker cannot see files that exist only on a Windows PC or in GitHub.
+In TolaSIGN, open **Certificates → +** and tap a file row. Under **Browse**, choose your files, then tap **Open**. If the picker stays open after tapping **Open** in a provider folder, use the Files app to copy the files to **On My iPhone → Downloads** or **iCloud Drive** and select the copies in TolaSIGN.
 
 **“A .cer cannot be used to sign.”**
 That is expected. A `.cer` is only the public certificate. Export the identity as a `.p12` / `.pfx` **with its private key** and import that instead. The `.cer` row in TolaSIGN is for inspection only.
@@ -244,7 +237,7 @@ Key files:
 Dependencies:
 
 - **zsign** by zhlynn — MIT — [github.com/zhlynn/zsign](https://github.com/zhlynn/zsign)
-- **Zsign Swift package** by khcrysalis — MIT — [github.com/khcrysalis/Zsign-Package](https://github.com/khcrysalis/Zsign-Package) (branch `package`)
+- **Zsign Swift package** by khcrysalis — MIT — [github.com/khcrysalis/Zsign-Package](https://github.com/khcrysalis/Zsign-Package). The build script fetches a pinned revision and applies the profile-sealing and signing-error fixes.
 - **ZIPFoundation** by Thomas Zoechling — MIT — [github.com/weichsel/ZIPFoundation](https://github.com/weichsel/ZIPFoundation)
 
 [Feather](https://github.com/khcrysalis/Feather) was useful as a reference for how on-device signing apps are structured; TolaSIGN does not include Feather's GPL code.
@@ -260,7 +253,7 @@ python scripts/validate.py
 python scripts/check_encoding.py
 ```
 
-This checks the plists, asset-catalog JSON, XcodeGen spec shape, view definitions, bracket balance in the Swift sources, and UTF-8 encoding. It is not a compiler. The GitHub Actions job is the first full compile and link.
+The GitHub Actions build also compiles the iOS app, reads the built IPA, checks both packaging modes, and tests HTTPS manifest generation. Installing a signed IPA on a device requires an Apple-issued signing identity and suitable provisioning.
 
 ---
 
@@ -268,7 +261,7 @@ This checks the plists, asset-catalog JSON, XcodeGen spec shape, view definition
 
 **v0.1 limitations**
 
-- No direct in-app install. iOS does not expose that capability to sandboxed apps; see [The install step](#the-install-step-please-read).
+- Wireless installation requires an in-house provisioning profile and trusted HTTPS hosting. Other profiles use a separate installer.
 - One certificate/profile per signing job.
 - No per-extension profiles (the extension-removal fallback is available).
 - No tweak/dylib injection.
@@ -276,15 +269,12 @@ This checks the plists, asset-catalog JSON, XcodeGen spec shape, view definition
 - No encrypted/FairPlay IPA decryption.
 - English-only UI.
 - Large IPAs require free disk space roughly equal to the IPA plus the extracted bundle.
-- TolaSIGN writes `embedded.mobileprovision` after zsign finishes because zsign builds differ in how they handle that flag. Sideloadly/SideStore re-sign or re-inject the profile during install, which is why they are the recommended handoff.
 
 **Roadmap**
 
-- Pairing/AFC installer (SideStore-style VPN + pairing file) for true on-device install.
 - Per-extension provisioning profiles.
 - Tweak and dylib injection.
 - Certificate revocation checks.
-- OTA manifest server for trusted HTTPS hosts.
 - Import/export of signing presets.
 
 ---
