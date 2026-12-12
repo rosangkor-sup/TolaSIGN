@@ -1,7 +1,7 @@
 import Foundation
 
 struct PendingCredentialFile: Identifiable, Sendable {
-    enum Kind: Sendable {
+    enum Kind: Hashable, Sendable {
         case p12
         case provision
         case certificate
@@ -12,35 +12,54 @@ struct PendingCredentialFile: Identifiable, Sendable {
     let data: Data
     let kind: Kind
 
-    static func read(from url: URL) async throws -> Self {
-        guard let kind = kind(forExtension: url.pathExtension) else {
-            throw TolaSIGNError.underlying(
-                "Choose a .p12 or .pfx signing identity, a .mobileprovision or .provisionprofile profile, or a .cer, .crt, or .der public certificate."
-            )
-        }
-
+    static func read(from url: URL, isPickerCopy: Bool = false) async throws -> Self {
         return try await Task.detached(priority: .userInitiated) {
-            let accessed = url.startAccessingSecurityScopedResource()
             defer {
-                if accessed {
-                    url.stopAccessingSecurityScopedResource()
+                if isPickerCopy {
+                    removePickerCopy(at: url)
                 }
             }
 
-            var coordinationError: NSError?
-            var readResult: Result<Data, Error>?
-            NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordinationError) { readableURL in
-                readResult = Result { try Data(contentsOf: readableURL) }
+            guard let kind = kind(forExtension: url.pathExtension) else {
+                throw TolaSIGNError.underlying(
+                    "Choose a .p12 or .pfx signing identity, a .mobileprovision or .provisionprofile profile, or a .cer, .crt, or .der public certificate."
+                )
             }
-            if let coordinationError {
-                throw coordinationError
-            }
-            guard let data = try readResult?.get(), !data.isEmpty else {
+            let data = try isPickerCopy ? Data(contentsOf: url) : readExternalFile(at: url)
+            guard !data.isEmpty else {
                 throw TolaSIGNError.fileAccess
             }
 
             return Self(fileName: url.lastPathComponent, data: data, kind: kind)
         }.value
+    }
+
+    private static func removePickerCopy(at url: URL) {
+        let fileManager = FileManager.default
+        let temporaryDirectory = fileManager.temporaryDirectory.resolvingSymlinksInPath()
+        let parent = url.resolvingSymlinksInPath().deletingLastPathComponent()
+        guard parent.pathComponents.starts(with: temporaryDirectory.pathComponents) else { return }
+        try? fileManager.removeItem(at: url)
+    }
+
+    private static func readExternalFile(at url: URL) throws -> Data {
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer {
+            if accessed {
+                url.stopAccessingSecurityScopedResource()
+            }
+        }
+
+        var coordinationError: NSError?
+        var readResult: Result<Data, Error>?
+        NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordinationError) { readableURL in
+            readResult = Result { try Data(contentsOf: readableURL) }
+        }
+        if let coordinationError {
+            throw coordinationError
+        }
+        guard let readResult else { throw TolaSIGNError.fileAccess }
+        return try readResult.get()
     }
 
     private static func kind(forExtension pathExtension: String) -> Kind? {

@@ -17,7 +17,7 @@ struct CertificateImportView: View {
     @State private var displayName = ""
     @State private var showPassword = false
     @State private var showPicker = false
-    @State private var pickedURL: URL?
+    @State private var pickedURLs: [URL] = []
     @State private var isReading = false
     @State private var isSaving = false
     @State private var errorMessage: String?
@@ -37,7 +37,7 @@ struct CertificateImportView: View {
                         header
 
                         if isReading {
-                            ProgressView("Reading file…")
+                            ProgressView("Reading selected files…")
                                 .foregroundStyle(Theme.textSecondary)
                         }
 
@@ -207,9 +207,9 @@ struct CertificateImportView: View {
                         .disabled(isSaving)
                 }
             }
-            .sheet(isPresented: $showPicker, onDismiss: importPickedFile) {
-                CredentialDocumentPicker { url in
-                    pickedURL = url
+            .sheet(isPresented: $showPicker, onDismiss: importPickedFiles) {
+                CredentialDocumentPicker { urls in
+                    pickedURLs = urls
                     showPicker = false
                 }
                 .ignoresSafeArea()
@@ -256,7 +256,7 @@ struct CertificateImportView: View {
                 Text("Bring your own identity")
                     .font(.system(size: 18, weight: .bold, design: .rounded))
                     .foregroundStyle(Theme.textPrimary)
-                Text("A .p12 and its .mobileprovision are enough. TolaSIGN checks that they belong together before saving them.")
+                Text("Select your .p12 and matching profile in Files, then tap Open. You can add both files at once.")
                     .font(.system(size: 12, weight: .regular, design: .rounded))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -288,18 +288,31 @@ struct CertificateImportView: View {
         showPicker = true
     }
 
-    private func importPickedFile() {
-        guard let url = pickedURL else { return }
-        pickedURL = nil
+    private func importPickedFiles() {
+        let urls = pickedURLs
+        guard !urls.isEmpty else { return }
+        pickedURLs = []
         isReading = true
         errorMessage = nil
 
         Task {
             defer { isReading = false }
-            do {
-                apply(try await PendingCredentialFile.read(from: url))
-            } catch {
-                errorMessage = error.localizedDescription
+            var importedKinds: Set<PendingCredentialFile.Kind> = []
+            var failures: [String] = []
+            for url in urls {
+                do {
+                    let file = try await PendingCredentialFile.read(from: url, isPickerCopy: true)
+                    guard importedKinds.insert(file.kind).inserted else {
+                        failures.append("Choose one file of each type. Skipped \(file.fileName).")
+                        continue
+                    }
+                    apply(file)
+                } catch {
+                    failures.append("\(url.lastPathComponent) — \(error.localizedDescription)")
+                }
+            }
+            if !failures.isEmpty {
+                errorMessage = failures.joined(separator: "\n")
                 showError = true
             }
         }
@@ -330,12 +343,13 @@ struct CertificateImportView: View {
 }
 
 private struct CredentialDocumentPicker: UIViewControllerRepresentable {
-    let onSelection: (URL?) -> Void
+    let onSelection: ([URL]) -> Void
 
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
         // Providers can give credential files generic types. Classify them by filename after selection.
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: false)
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)
         picker.delegate = context.coordinator
+        picker.allowsMultipleSelection = true
         picker.shouldShowFileExtensions = true
         return picker
     }
@@ -348,18 +362,18 @@ private struct CredentialDocumentPicker: UIViewControllerRepresentable {
 
     @MainActor
     final class Coordinator: NSObject, UIDocumentPickerDelegate {
-        let onSelection: (URL?) -> Void
+        let onSelection: ([URL]) -> Void
 
-        init(onSelection: @escaping (URL?) -> Void) {
+        init(onSelection: @escaping ([URL]) -> Void) {
             self.onSelection = onSelection
         }
 
         func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-            onSelection(urls.first)
+            onSelection(urls)
         }
 
         func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-            onSelection(nil)
+            onSelection([])
         }
     }
 }
