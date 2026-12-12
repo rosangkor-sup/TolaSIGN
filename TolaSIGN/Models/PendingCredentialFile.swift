@@ -16,7 +16,7 @@ struct PendingCredentialFile: Identifiable, Sendable {
         return try await Task.detached(priority: .userInitiated) {
             defer {
                 if isPickerCopy {
-                    removePickerCopy(at: url)
+                    AppPaths.discardTemporaryPickerCopy(at: url)
                 }
             }
 
@@ -25,41 +25,18 @@ struct PendingCredentialFile: Identifiable, Sendable {
                     "Choose a .p12 or .pfx signing identity, a .mobileprovision or .provisionprofile profile, or a .cer, .crt, or .der public certificate."
                 )
             }
-            let data = try isPickerCopy ? Data(contentsOf: url) : readExternalFile(at: url)
+            let data: Data
+            if isPickerCopy {
+                data = try Data(contentsOf: url)
+            } else {
+                data = try AppPaths.withCoordinatedRead(at: url) { try Data(contentsOf: $0) }
+            }
             guard !data.isEmpty else {
                 throw TolaSIGNError.fileAccess
             }
 
             return Self(fileName: url.lastPathComponent, data: data, kind: kind)
         }.value
-    }
-
-    private static func removePickerCopy(at url: URL) {
-        let fileManager = FileManager.default
-        let temporaryDirectory = fileManager.temporaryDirectory.resolvingSymlinksInPath()
-        let parent = url.resolvingSymlinksInPath().deletingLastPathComponent()
-        guard parent.pathComponents.starts(with: temporaryDirectory.pathComponents) else { return }
-        try? fileManager.removeItem(at: url)
-    }
-
-    private static func readExternalFile(at url: URL) throws -> Data {
-        let accessed = url.startAccessingSecurityScopedResource()
-        defer {
-            if accessed {
-                url.stopAccessingSecurityScopedResource()
-            }
-        }
-
-        var coordinationError: NSError?
-        var readResult: Result<Data, Error>?
-        NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordinationError) { readableURL in
-            readResult = Result { try Data(contentsOf: readableURL) }
-        }
-        if let coordinationError {
-            throw coordinationError
-        }
-        guard let readResult else { throw TolaSIGNError.fileAccess }
-        return try readResult.get()
     }
 
     private static func kind(forExtension pathExtension: String) -> Kind? {

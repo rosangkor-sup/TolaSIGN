@@ -30,6 +30,37 @@ enum AppPaths {
         FileManager.default.temporaryDirectory.appendingPathComponent("TolaSIGN", isDirectory: true)
     }
 
+    static func isTemporaryPickerCopy(_ url: URL) -> Bool {
+        let temporaryDirectory = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+        let parent = url.resolvingSymlinksInPath().deletingLastPathComponent()
+        return parent.pathComponents.starts(with: temporaryDirectory.pathComponents)
+    }
+
+    static func discardTemporaryPickerCopy(at url: URL) {
+        guard isTemporaryPickerCopy(url) else { return }
+        try? FileManager.default.removeItem(at: url)
+    }
+
+    static func withCoordinatedRead<T>(at url: URL, _ read: (URL) throws -> T) throws -> T {
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer {
+            if accessed {
+                url.stopAccessingSecurityScopedResource()
+            }
+        }
+
+        var coordinationError: NSError?
+        var readResult: Result<T, Error>?
+        NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordinationError) { readableURL in
+            readResult = Result { try read(readableURL) }
+        }
+        if let coordinationError {
+            throw coordinationError
+        }
+        guard let readResult else { throw TolaSIGNError.fileAccess }
+        return try readResult.get()
+    }
+
     static func prepare() throws {
         let fileManager = FileManager.default
         for directory in [support, certificates, imports, signed, icons, temp] {

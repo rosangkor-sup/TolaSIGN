@@ -1,6 +1,5 @@
 import Foundation
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct HomeView: View {
     @EnvironmentObject private var library: AppLibrary
@@ -78,13 +77,11 @@ struct HomeView: View {
                 activeSheet = .certificate
             }
         }
-        .fileImporter(
+        .ipaImportPicker(
             isPresented: $showIPAImporter,
-            allowedContentTypes: [.item],
-            allowsMultipleSelection: false
-        ) { result in
-            handleImport(result)
-        }
+            isImporting: $isImporting,
+            onCompletion: handleImport
+        )
         .alert("Could not import IPA", isPresented: $showImportError) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -458,35 +455,15 @@ struct HomeView: View {
         }
     }
 
-    private func handleImport(_ result: Result<[URL], Error>) {
+    private func handleImport(_ result: Result<ImportedApp, Error>) {
         switch result {
-        case .success(let urls):
-            guard let url = urls.first else { return }
-            guard url.pathExtension.lowercased() == "ipa" else {
-                importError = "Choose a .ipa file, not a .\(url.pathExtension) file."
-                showImportError = true
-                return
-            }
-            isImporting = true
-            Task {
-                do {
-                    let app = try await library.importIPA(from: url)
-                    isImporting = false
-                    activeSheet = .sign(app)
-                    Haptics.success()
-                } catch {
-                    isImporting = false
-                    importError = error.localizedDescription
-                    showImportError = true
-                    Haptics.error()
-                }
-            }
+        case .success(let app):
+            activeSheet = .sign(app)
+            Haptics.success()
         case .failure(let error):
-            if (error as NSError).code == NSUserCancelledError {
-                return
-            }
             importError = error.localizedDescription
             showImportError = true
+            Haptics.error()
         }
     }
 

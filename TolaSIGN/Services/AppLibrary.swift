@@ -26,33 +26,42 @@ final class AppLibrary: ObservableObject {
             + AppPaths.directorySize(AppPaths.certificates)
     }
 
-    func importIPA(from sourceURL: URL) async throws -> ImportedApp {
-        let accessed = sourceURL.startAccessingSecurityScopedResource()
-        defer {
-            if accessed {
-                sourceURL.stopAccessingSecurityScopedResource()
-            }
-        }
-
+    func importIPA(from sourceURL: URL, isPickerCopy: Bool = false) async throws -> ImportedApp {
         let id = UUID()
         let storedFileName = "\(id.uuidString).ipa"
         let destination = AppPaths.imports.appendingPathComponent(storedFileName)
         let originalFileName = sourceURL.lastPathComponent
-
-        do {
-            try await Task.detached(priority: .userInitiated) {
-                try FileManager.default.copyItem(at: sourceURL, to: destination)
-            }.value
-        } catch {
-            throw TolaSIGNError.underlying("Could not copy the IPA into TolaSIGN. \(error.localizedDescription)")
-        }
+        var iconFileName: String?
 
         do {
             let info = try await Task.detached(priority: .userInitiated) {
-                try IPAInspector.inspect(at: destination)
+                let movePickerCopy = isPickerCopy && AppPaths.isTemporaryPickerCopy(sourceURL)
+                defer {
+                    if movePickerCopy {
+                        AppPaths.discardTemporaryPickerCopy(at: sourceURL)
+                    }
+                }
+
+                guard sourceURL.pathExtension.lowercased() == "ipa" else {
+                    throw TolaSIGNError.underlying("Choose a file ending in .ipa.")
+                }
+
+                do {
+                    if movePickerCopy {
+                        try FileManager.default.moveItem(at: sourceURL, to: destination)
+                    } else {
+                        try AppPaths.withCoordinatedRead(at: sourceURL) { readableURL in
+                            try FileManager.default.copyItem(at: readableURL, to: destination)
+                        }
+                    }
+                } catch {
+                    throw TolaSIGNError.underlying("Could not save the IPA in TolaSIGN. \(error.localizedDescription)")
+                }
+
+                return try IPAInspector.inspect(at: destination)
             }.value
 
-            let iconFileName = saveIcon(info.iconData, id: id)
+            iconFileName = saveIcon(info.iconData, id: id)
             let size = fileSize(at: destination)
             let app = ImportedApp(
                 id: id,
@@ -67,11 +76,15 @@ final class AppLibrary: ObservableObject {
                 importedAt: Date(),
                 iconFileName: iconFileName
             )
-            imported.insert(app, at: 0)
-            save()
+            let updatedImports = [app] + imported
+            try writeIndex(imported: updatedImports)
+            imported = updatedImports
             return app
         } catch {
             try? fileManager.removeItem(at: destination)
+            if let iconFileName {
+                try? fileManager.removeItem(at: AppPaths.icons.appendingPathComponent(iconFileName))
+            }
             throw error
         }
     }
@@ -149,10 +162,14 @@ final class AppLibrary: ObservableObject {
 
     private func save() {
         do {
-            let data = try JSONEncoder().encode(LibraryData(imported: imported, signed: signed))
-            try data.write(to: indexURL, options: [.atomic, .completeFileProtection])
+            try writeIndex(imported: imported)
         } catch {
             print("TolaSIGN: could not save the library: \(error)")
         }
+    }
+
+    private func writeIndex(imported: [ImportedApp]) throws {
+        let data = try JSONEncoder().encode(LibraryData(imported: imported, signed: signed))
+        try data.write(to: indexURL, options: [.atomic, .completeFileProtection])
     }
 }

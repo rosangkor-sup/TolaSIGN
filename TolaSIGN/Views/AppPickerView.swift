@@ -1,6 +1,5 @@
 import Foundation
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct AppPickerView: View {
     @EnvironmentObject private var library: AppLibrary
@@ -81,13 +80,11 @@ struct AppPickerView: View {
                     }
                 }
             }
-            .fileImporter(
+            .ipaImportPicker(
                 isPresented: $showImporter,
-                allowedContentTypes: [.item],
-                allowsMultipleSelection: false
-            ) { result in
-                handleImport(result)
-            }
+                isImporting: $isImporting,
+                onCompletion: handleImport
+            )
             .alert("Could not import IPA", isPresented: $showError) {
                 Button("OK", role: .cancel) {}
             } message: {
@@ -103,35 +100,15 @@ struct AppPickerView: View {
         .presentationDetents([.medium, .large])
     }
 
-    private func handleImport(_ result: Result<[URL], Error>) {
+    private func handleImport(_ result: Result<ImportedApp, Error>) {
         switch result {
-        case .success(let urls):
-            guard let url = urls.first else { return }
-            guard url.pathExtension.lowercased() == "ipa" else {
-                errorMessage = "Choose a .ipa file, not a .\(url.pathExtension) file."
-                showError = true
-                return
-            }
-            isImporting = true
-            Task {
-                do {
-                    let app = try await library.importIPA(from: url)
-                    isImporting = false
-                    selectedApp = app
-                    Haptics.success()
-                } catch {
-                    isImporting = false
-                    errorMessage = error.localizedDescription
-                    showError = true
-                    Haptics.error()
-                }
-            }
+        case .success(let app):
+            selectedApp = app
+            Haptics.success()
         case .failure(let error):
-            if (error as NSError).code == NSUserCancelledError {
-                return
-            }
             errorMessage = error.localizedDescription
             showError = true
+            Haptics.error()
         }
     }
 }

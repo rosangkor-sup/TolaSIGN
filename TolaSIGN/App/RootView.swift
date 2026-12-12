@@ -8,6 +8,7 @@ struct RootView: View {
 
     @State private var importError: String?
     @State private var showImportError = false
+    @State private var sharedIPAImports = 0
 
     var body: some View {
         TabView(selection: $router.selectedTab) {
@@ -36,6 +37,14 @@ struct RootView: View {
                 .tag(3)
         }
         .tint(Theme.accent)
+        .overlay(alignment: .top) {
+            if sharedIPAImports > 0 {
+                ProgressView("Importing IPA…")
+                    .padding(14)
+                    .background(Theme.backgroundLift, in: RoundedRectangle(cornerRadius: 16))
+                    .padding(.top, 8)
+            }
+        }
         .onOpenURL { url in
             guard url.isFileURL else { return }
             Task {
@@ -59,6 +68,8 @@ struct RootView: View {
         do {
             switch pathExtension {
             case "ipa":
+                sharedIPAImports += 1
+                defer { sharedIPAImports -= 1 }
                 let app = try await library.importIPA(from: url)
                 router.selectedTab = 0
                 router.appToSign = app

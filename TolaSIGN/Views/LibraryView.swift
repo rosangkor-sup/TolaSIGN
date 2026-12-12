@@ -1,6 +1,5 @@
 import Foundation
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct LibraryView: View {
     @EnvironmentObject private var library: AppLibrary
@@ -46,13 +45,11 @@ struct LibraryView: View {
                 }
             }
             .navigationBarHidden(true)
-            .fileImporter(
+            .ipaImportPicker(
                 isPresented: $showImporter,
-                allowedContentTypes: [.item],
-                allowsMultipleSelection: false
-            ) { result in
-                handleImport(result)
-            }
+                isImporting: $isImporting,
+                onCompletion: handleImport
+            )
             .sheet(item: $activeSheet) { sheet in
                 switch sheet {
                 case .sign(let app):
@@ -259,33 +256,15 @@ struct LibraryView: View {
         Haptics.warning()
     }
 
-    private func handleImport(_ result: Result<[URL], Error>) {
+    private func handleImport(_ result: Result<ImportedApp, Error>) {
         switch result {
-        case .success(let urls):
-            guard let url = urls.first else { return }
-            guard url.pathExtension.lowercased() == "ipa" else {
-                alert = .error("Choose a .ipa file, not a .\(url.pathExtension) file.")
-                return
-            }
-            isImporting = true
-            Task {
-                do {
-                    let app = try await library.importIPA(from: url)
-                    isImporting = false
-                    tab = 0
-                    activeSheet = .sign(app)
-                    Haptics.success()
-                } catch {
-                    isImporting = false
-                    alert = .error(error.localizedDescription)
-                    Haptics.error()
-                }
-            }
+        case .success(let app):
+            tab = 0
+            activeSheet = .sign(app)
+            Haptics.success()
         case .failure(let error):
-            if (error as NSError).code == NSUserCancelledError {
-                return
-            }
             alert = .error(error.localizedDescription)
+            Haptics.error()
         }
     }
 }

@@ -1,7 +1,5 @@
 import Foundation
 import SwiftUI
-import UIKit
-import UniformTypeIdentifiers
 
 struct CertificateImportView: View {
     var initialFile: PendingCredentialFile? = nil
@@ -17,7 +15,6 @@ struct CertificateImportView: View {
     @State private var displayName = ""
     @State private var showPassword = false
     @State private var showPicker = false
-    @State private var pickedURLs: [URL] = []
     @State private var isReading = false
     @State private var isSaving = false
     @State private var errorMessage: String?
@@ -207,13 +204,7 @@ struct CertificateImportView: View {
                         .disabled(isSaving)
                 }
             }
-            .sheet(isPresented: $showPicker, onDismiss: importPickedFiles) {
-                CredentialDocumentPicker { urls in
-                    pickedURLs = urls
-                    showPicker = false
-                }
-                .ignoresSafeArea()
-            }
+            .documentCopyPicker(isPresented: $showPicker, onSelection: importPickedFiles)
             .alert("Could not import certificate", isPresented: $showError) {
                 Button("OK", role: .cancel) {}
             } message: {
@@ -288,10 +279,7 @@ struct CertificateImportView: View {
         showPicker = true
     }
 
-    private func importPickedFiles() {
-        let urls = pickedURLs
-        guard !urls.isEmpty else { return }
-        pickedURLs = []
+    private func importPickedFiles(_ urls: [URL]) {
         isReading = true
         errorMessage = nil
 
@@ -338,42 +326,6 @@ struct CertificateImportView: View {
             errorMessage = error.localizedDescription
             showError = true
             Haptics.error()
-        }
-    }
-}
-
-private struct CredentialDocumentPicker: UIViewControllerRepresentable {
-    let onSelection: ([URL]) -> Void
-
-    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-        // Providers can give credential files generic types. Classify them by filename after selection.
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)
-        picker.delegate = context.coordinator
-        picker.allowsMultipleSelection = true
-        picker.shouldShowFileExtensions = true
-        return picker
-    }
-
-    func updateUIViewController(_ picker: UIDocumentPickerViewController, context: Context) {}
-
-    func makeCoordinator() -> Coordinator {
-        Coordinator(onSelection: onSelection)
-    }
-
-    @MainActor
-    final class Coordinator: NSObject, UIDocumentPickerDelegate {
-        let onSelection: ([URL]) -> Void
-
-        init(onSelection: @escaping ([URL]) -> Void) {
-            self.onSelection = onSelection
-        }
-
-        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-            onSelection(urls)
-        }
-
-        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-            onSelection([])
         }
     }
 }
